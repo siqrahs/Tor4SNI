@@ -10,6 +10,7 @@ env:
   TERMUX_INDEX: https://packages.termux.dev/apt/termux-main/pool/main
 
 jobs:
+
   build-pluggable-transports:
     name: 🔧 Build Pluggable Transports
     runs-on: ubuntu-latest
@@ -152,7 +153,7 @@ jobs:
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
 
-            # Download library .deb
+            # Download libraries .deb
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!VAR}_${arch}.deb" \
@@ -172,36 +173,37 @@ jobs:
           for arch in aarch64 arm i686 x86_64; do
             out=module/arch/${arch/aarch64/arm64}
             echo "Processing $arch → $out"
+            mkdir -p "$out/lib"
 
-            # Extract shared libraries
+            # Inspect and extract shared libraries
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               deb=debs/${pkg}_${!VAR}_${arch}.deb
-              echo "  Listing $deb:"
-              ar x "$deb" data.tar.xz
-              tar -tJf data.tar.xz | sed 's/^/    /'
-              echo "  Extracting .so files for $pkg"
+              echo "  • Listing $deb"
+              ar x "$deb" data.tar.xz :contentReference[oaicite:1]{index=1}
+              tar -tJf data.tar.xz | sed 's/^/      /'
+              echo "  • Extracting .so files for $pkg"
               tar -xJf data.tar.xz \
                 --wildcards \
                 --strip-components=5 \
                 -C "$out/lib" \
-                'data/data/com.termux/files/usr/lib/*.so*' \
-                || echo "    → No .so files found"
+                './data/data/com.termux/files/usr/lib/*.so*' \
+                || echo "    → No .so files found in $deb"
               rm data.tar.xz
             done
 
-            # Extract Tor binaries
+            # Inspect and extract Tor binaries
             deb=debs/tor_${TOR_VERSION}_${arch}.deb
-            echo "  Listing $deb:"
-            ar x "$deb" data.tar.xz
-            tar -tJf data.tar.xz | sed 's/^/    /'
-            echo "  Extracting Tor binaries"
+            echo "  • Listing $deb"
+            ar x "$deb" data.tar.xz :contentReference[oaicite:2]{index=2}
+            tar -tJf data.tar.xz | sed 's/^/      /'
+            echo "  • Extracting Tor binaries"
             tar -xJf data.tar.xz \
               --wildcards \
               --strip-components=5 \
               -C "$out" \
-              'data/data/com.termux/files/usr/bin/*' \
-              || echo "    → No binaries found"
+              './data/data/com.termux/files/usr/bin/*' \
+              || echo "    → No binaries found in $deb" :contentReference[oaicite:3]{index=3}
             rm data.tar.xz
           done
 
