@@ -111,12 +111,10 @@ jobs:
 
       - name: Fetch Termux package versions
         run: |
-          # Tor
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
-          # Libraries
           declare -A pkg_paths=(
             [libevent]=libe/libevent
             [liblzma]=libl/liblzma
@@ -142,10 +140,8 @@ jobs:
           )
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
-            # Tor
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
-            # Libraries
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!VAR}_${arch}.deb" \
@@ -166,7 +162,7 @@ jobs:
             out=module/arch/${arch/aarch64/arm64}
             mkdir -p "$out/lib" "$out/bin"
 
-            # Shared libraries (*.so) → lib/
+            # Shared libraries → lib/
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               ar x debs/${pkg}_${!VAR}_${arch}.deb data.tar.xz
@@ -174,7 +170,7 @@ jobs:
                 --wildcards \
                 --strip-components=5 \
                 -C "$out/lib" \
-                '*/usr/lib/*.so*'
+                './data/data/com.termux/files/usr/lib/*.so*'
               rm data.tar.xz
             done
 
@@ -182,9 +178,9 @@ jobs:
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --wildcards \
-              --strip-components=5 \
-              -C "$out/bin" \
-              '*/usr/bin/*'
+                --strip-components=5 \
+                -C "$out/bin" \
+                './data/data/com.termux/files/usr/bin/*'
             rm data.tar.xz
           done
 
