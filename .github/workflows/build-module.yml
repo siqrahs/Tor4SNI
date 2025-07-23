@@ -10,6 +10,7 @@ env:
   TERMUX_INDEX: https://packages.termux.dev/apt/termux-main/pool/main
 
 jobs:
+
   build-pluggable-transports:
     name: 🔧 Build Pluggable Transports
     runs-on: ubuntu-latest
@@ -37,7 +38,7 @@ jobs:
         run: |
           git clone https://oauth2:${GITLAB_TOKEN}@gitlab.torproject.org/${{ matrix.transport.repo }}.git ${{ matrix.transport.name }}
 
-      - name: Set up Go 1.21
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
           go-version: '1.21'
@@ -50,17 +51,13 @@ jobs:
           go test ./${{ matrix.transport.path }}/...
           go build -o out/${{ matrix.transport.bin }} ./${{ matrix.transport.path }}
 
-      - name: Upload binary
+      - name: Upload binary and source
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.transport.name }}-binary
-          path: ${{ matrix.transport.name }}/out/${{ matrix.transport.bin }}
-
-      - name: Upload source
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.transport.name }}-source
-          path: ${{ matrix.transport.name }}
+          name: ${{ matrix.transport.name }}-artifacts
+          path: |
+            ${{ matrix.transport.name }}/out/${{ matrix.transport.bin }}
+            ${{ matrix.transport.name }}
 
   build-sniproxy:
     name: 🚀 Build SNIProxy
@@ -73,7 +70,7 @@ jobs:
           repository: ameshkov/sniproxy
           path: sniproxy
 
-      - name: Set up Go 1.21
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
           go-version: '1.21'
@@ -101,9 +98,10 @@ jobs:
           sudo apt update
           sudo apt install -y p7zip-full binutils xz-utils curl
 
-      - name: Prepare Magisk module layout
+      - name: Prepare module layout
         run: |
-          mkdir -p module/{arch/{arm,arm64,i686,x86_64}/{bin,lib},system/bin,post-fs-data.d}
+          mkdir -p module/arch/{arm,arm64,i686,x86_64}/{lib,bin} \
+                   module/system/bin module/post-fs-data.d
           cat > module/module.prop <<EOF
           id=com.example.tor4sni
           name=Tor4SNI Magisk Module
@@ -113,10 +111,12 @@ jobs:
 
       - name: Fetch Termux package versions
         run: |
+          # Tor
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
+          # Libraries
           declare -A pkg_paths=(
             [libevent]=libe/libevent
             [liblzma]=libl/liblzma
@@ -131,7 +131,7 @@ jobs:
             echo "${ENVNAME}=${VER}" >> $GITHUB_ENV
           done
 
-      - name: Download .deb packages
+      - name: Download `.deb` packages
         run: |
           declare -A pkg_paths=(
             [libevent]=libe/libevent
@@ -142,8 +142,10 @@ jobs:
           )
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
+            # Tor
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
+            # Libraries
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!VAR}_${arch}.deb" \
@@ -151,7 +153,7 @@ jobs:
             done
           done
 
-      - name: Extract libraries & binaries
+      - name: Extract libraries & binaries with debug
         run: |
           declare -A pkg_paths=(
             [libevent]=libe/libevent
@@ -162,27 +164,40 @@ jobs:
           )
           for arch in aarch64 arm i686 x86_64; do
             out=module/arch/${arch/aarch64/arm64}
+            echo "→ ARCH: $arch → $out"
             mkdir -p "$out/lib" "$out/bin"
 
-            # Extract shared libraries into lib/
+            # Shared libraries (*.so)
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              ar x debs/${pkg}_${!VAR}_${arch}.deb data.tar.xz
+              deb=debs/${pkg}_${!VAR}_${arch}.deb
+              echo "  • Inspecting $deb"
+              ar x "$deb" data.tar.xz :contentReference[oaicite:3]{index=3}
+              echo "    – members:"
+              tar -tJf data.tar.xz | sed 's/^/      /'
+              echo "    – extracting '*.so*' to $out/lib"
               tar -xJf data.tar.xz \
                 --wildcards \
-                --strip-components=6 \
+                --strip-components=5 \
                 -C "$out/lib" \
-                'data/data/com.termux/files/usr/lib/*.so*'
+                '*/usr/lib/*.so*' \
+                || echo "      → No .so files found in $deb" :contentReference[oaicite:4]{index=4}
               rm data.tar.xz
             done
 
-            # Extract Tor binaries into bin/
-            ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
+            # Tor binaries
+            deb=debs/tor_${TOR_VERSION}_${arch}.deb
+            echo "  • Inspecting $deb"
+            ar x "$deb" data.tar.xz :contentReference[oaicite:5]{index=5}
+            echo "    – members:"
+            tar -tJf data.tar.xz | sed 's/^/      /'
+            echo "    – extracting binaries to $out/bin"
             tar -xJf data.tar.xz \
               --wildcards \
-              --strip-components=6 \
+              --strip-components=5 \
               -C "$out/bin" \
-              'data/data/com.termux/files/usr/bin/*'
+              '*/usr/bin/*' \
+              || echo "      → No binaries found in $deb" :contentReference[oaicite:6]{index=6}
             rm data.tar.xz
           done
 
