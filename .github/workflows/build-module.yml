@@ -16,7 +16,7 @@ jobs:
           - name: lyrebird
             repo: tpo/anti-censorship/pluggable-transports/lyrebird
             bin: lyrebird
-            build_path: .
+            build_path: cmd/lyrebird
           - name: webtunnel
             repo: tpo/anti-censorship/pluggable-transports/webtunnel
             bin: client
@@ -53,7 +53,7 @@ jobs:
           cd ${{ matrix.pt.name }}
           go env -w GO111MODULE=on
           mkdir -p out
-          go test ./${{ matrix.pt.build_path }}/...
+          go test ./...
           go build -o out/${{ matrix.pt.bin }} ./${{ matrix.pt.build_path }}
 
       - name: Upload ${{ matrix.pt.name }} binary
