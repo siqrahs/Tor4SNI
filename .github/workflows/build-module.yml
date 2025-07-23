@@ -1,5 +1,4 @@
-name: CI: Transports, SNIProxy & Magisk Module
-
+name: "CI: Transports, SNIProxy & Magisk Module"
 on:
   workflow_dispatch:
   push:
@@ -36,10 +35,12 @@ jobs:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
         run: |
           git clone https://oauth2:${GITLAB_TOKEN}@gitlab.torproject.org/${{ matrix.transport.repo }}.git ${{ matrix.transport.name }}
-      - name: Set up Go
+
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
-          go-version: '1.21' :contentReference[oaicite:3]{index=3}
+          go-version: '1.21'
+
       - name: Build ${{ matrix.transport.name }}
         run: |
           cd ${{ matrix.transport.name }}
@@ -47,11 +48,13 @@ jobs:
           mkdir -p out
           go test ./${{ matrix.transport.path }}/...
           go build -o out/${{ matrix.transport.bin }} ./${{ matrix.transport.path }}
+
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.transport.name }}-binary
           path: ${{ matrix.transport.name }}/out/${{ matrix.transport.bin }}
+
       - name: Upload source
         uses: actions/upload-artifact@v4
         with:
@@ -66,17 +69,20 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ameshkov/sniproxy
-          path: sniproxy 
-      - name: Set up Go (checkout first!)
+          path: sniproxy
+
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
-          go-version: '1.21' :contentReference[oaicite:5]{index=5}
+          go-version: '1.21'
+
       - name: Build SNIProxy
         run: |
           cd sniproxy
           go env -w GO111MODULE=on
           go test ./...
           go build -o sniproxy ./cmd/sniproxy
+
       - name: Upload SNIProxy binary
         uses: actions/upload-artifact@v4
         with:
@@ -91,7 +97,8 @@ jobs:
         run: |
           sudo apt update
           sudo apt install -y p7zip-full binutils xz-utils curl
-      - name: Prepare Magisk layout
+
+      - name: Prepare Magisk module layout
         run: |
           mkdir -p module/{arch/{arm,arm64,i686,x86_64}/lib,system/bin,post-fs-data.d}
           cat > module/module.prop <<EOF
@@ -100,11 +107,13 @@ jobs:
           version=1.0
           versionCode=1
           EOF
-      - name: Fetch Termux versions
+
+      - name: Fetch Termux package versions
         run: |
           TOR_VERSION=$(curl -sL ${TERMUX_INDEX}/t/tor/ \
             | grep -oP 'tor_[\d\.]+' | head -1 | cut -d_ -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
+
           declare -A pkg_paths=(
             [liblzma]=libl/liblzma
             [libevent]=libe/libevent
@@ -118,9 +127,10 @@ jobs:
             ENVNAME=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
             echo "${ENVNAME}=${VER}" >> $GITHUB_ENV
           done
+
       - name: Download and extract .deb packages
         run: |
-          mkdir debs
+          mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
             curl -sL ${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
@@ -130,7 +140,9 @@ jobs:
               curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${VER}_${arch}.deb \
                 -o debs/${pkg}_${VER}_${arch}.deb
             done
+
             OUT=module/arch/${arch/aarch64/arm64}
+            # extract libraries
             for pkg in "${!pkg_paths[@]}"; do
               ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               VER="${!ENVVAR}"
@@ -140,16 +152,19 @@ jobs:
                 -C ${OUT}/lib data/data/com.termux/files/usr/lib/*.so*
               rm data.tar.xz
             done
+            # extract tor binary
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --strip-components=5 \
               -C ${OUT} data/data/com.termux/files/usr/bin/*
             rm data.tar.xz
           done
+
       - name: Package Magisk module
         run: 7z a Tor4SNI-Magisk.zip module/*
+
       - name: Upload Magisk ZIP
         uses: actions/upload-artifact@v4
         with:
           name: magisk-module-zip
-          path: Tor4SNI-Magisk.zip 
+          path: Tor4SNI-Magisk.zip
