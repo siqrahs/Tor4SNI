@@ -112,10 +112,13 @@ jobs:
 
       - name: Fetch Termux package versions
         run: |
+          # Tor version
           TOR_VERSION=$(curl -sL ${TERMUX_INDEX}/t/tor/ \
-            | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -1 | cut -d'_' -f2)
+            | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
+            | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
+          # Library versions
           declare -A pkg_paths=(
             [liblzma]=libl/liblzma
             [libevent]=libe/libevent
@@ -125,7 +128,8 @@ jobs:
           )
           for pkg in "${!pkg_paths[@]}"; do
             ver=$(curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/ \
-              | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -1 | cut -d'_' -f2)
+              | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
+              | head -1 | cut -d'_' -f2)
             envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
             echo "${envname}=${ver}" >> $GITHUB_ENV
           done
