@@ -80,29 +80,42 @@ jobs:
           echo "TOR_VERSION=${TOR_VERSION}" >> $GITHUB_ENV
 
           # Libraries
-          for pkg in libevent liblzma openssl resolv-conf zlib; do
-            ver=$(curl -sL "${TERMUX_INDEX}/${pkg:0:1}/$pkg/" \
+          declare -A paths=(
+            [liblzma]=libl/liblzma
+            [libevent]=libe/libevent
+            [openssl]=o/openssl
+            [resolv-conf]=r/resolv-conf
+            [zlib]=z/zlib
+          )
+          for pkg in "${!paths[@]}"; do
+            pkg_path=${paths[$pkg]}
+            ver=$(curl -sL "${TERMUX_INDEX}/${pkg_path}/" \
               | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
               | head -1 | cut -d'_' -f2)
-            # Переменная окружения в виде LIBEVENT_VERSION, LZMA_VERSION и т.д.
             name=$(echo "${pkg^^}_VERSION")
             echo "${name}=${ver}" >> $GITHUB_ENV
           done
-
       - name: Download all .deb packages
         run: |
           mkdir -p debs
+          declare -A paths=(
+            [liblzma]=libl/liblzma
+            [libevent]=libe/libevent
+            [openssl]=o/openssl
+            [resolv-conf]=r/resolv-conf
+            [zlib]=z/zlib
+          )
           for arch in aarch64 arm i686 x86_64; do
             # Tor
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
 
             # Библиотеки
-            for pkg in libevent liblzma openssl resolv-conf zlib; do
-              # Получаем значение переменной из окружения через косвенную подстановку
+            for pkg in "${!paths[@]}"; do
+              path=${paths[$pkg]}
               varname="${pkg^^}_VERSION"
               ver="${!varname}"
-              curl -sL "${TERMUX_INDEX}/${pkg:0:1}/$pkg/${pkg}_${ver}_${arch}.deb" \
+              curl -sL "${TERMUX_INDEX}/${path}/${pkg}_${ver}_${arch}.deb" \
                 -o debs/${pkg}_${ver}_${arch}.deb
             done
           done
@@ -116,9 +129,17 @@ jobs:
 
       - name: Extract .so from library packages
         run: |
+          declare -A paths=(
+            [liblzma]=libl/liblzma
+            [libevent]=libe/libevent
+            [openssl]=o/openssl
+            [resolv-conf]=r/resolv-conf
+            [zlib]=z/zlib
+          )
           for arch in aarch64 arm i686 x86_64; do
-            for pkg in libevent liblzma openssl resolv-conf zlib; do
-              ver="${!pkg^^}_VERSION"   # bash indirect expansion
+            for pkg in "${!paths[@]}"; do
+              varname="${pkg^^}_VERSION"
+              ver="${!varname}"
               deb="debs/${pkg}_${ver}_${arch}.deb"
               (
                 cd module/arch/$arch
