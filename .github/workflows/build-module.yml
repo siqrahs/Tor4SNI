@@ -84,7 +84,6 @@ jobs:
           go env -w GO111MODULE=on
           go test ./...
           go build -o sniproxy .
-          # `main.go` находится в корне, поэтому точка как пакет :contentReference[oaicite:9]{index=9}
 
       - name: Upload SNIProxy binary
         uses: actions/upload-artifact@v4
@@ -129,13 +128,12 @@ jobs:
             [zlib]=z/zlib
           )
           for pkg in "${!pkg_paths[@]}"; do
-            # Правильное регулярное выражение для версии
             ver=$(curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/" \
               | grep -oP "${pkg}_[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+" \
               | head -1 | cut -d'_' -f2)
             envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
             echo "${envname}=${ver}" >> $GITHUB_ENV
-          done :contentReference[oaicite:10]{index=10}
+          done
 
       - name: Download .deb packages
         run: |
@@ -156,7 +154,7 @@ jobs:
           for arch in aarch64 arm i686 x86_64; do
             out_dir=module/arch/${arch/aarch64/arm64}
 
-            # Extract shared libraries (*.so) из usr/lib/
+            # Extract shared libraries
             for pkg in "${!pkg_paths[@]}"; do
               ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               VER="${!ENVVAR}"
@@ -165,18 +163,18 @@ jobs:
                 --wildcards \
                 --strip-components=1 \
                 -C "${out_dir}/lib" \
-                'usr/lib/*.so*'
+                "usr/lib/*.so*"
               rm data.tar.xz
-            done :contentReference[oaicite:11]{index=11}
+            done
 
-            # Extract Tor binary из usr/bin/
+            # Extract Tor binary
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --wildcards \
               --strip-components=1 \
               -C "${out_dir}" \
-              'usr/bin/*'
-            rm data.tar.xz :contentReference[oaicite:12]{index=12}
+              "usr/bin/*"
+            rm data.tar.xz
           done
 
       - name: Package Magisk module
