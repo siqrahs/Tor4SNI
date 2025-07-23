@@ -1,0 +1,55 @@
+name: Build & Artifact Pluggable Transports
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - '[0-9]+*'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        pt:
+          - name: lyrebird
+            repo: tpo/anti-censorship/pluggable-transports/lyrebird
+            bin: lyrebird
+          - name: webtunnel
+            repo: tpo/anti-censorship/pluggable-transports/webtunnel
+            bin: client
+          - name: conjure
+            repo: tpo/anti-censorship/pluggable-transports/conjure
+            bin: conjure
+
+    steps:
+      - name: Checkout transporter sources
+        uses: actions/checkout@v4
+        with:
+          repository: gitlab.torproject.org/${{ matrix.pt.repo }}
+          path: ${{ matrix.pt.name }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: "1.21"
+
+      - name: Build ${{ matrix.pt.name }}
+        working-directory: ${{ matrix.pt.name }}
+        run: |
+          go env -w GO111MODULE=on
+          go test ./...  # optional, runs unit tests
+          go build -o out/${{ matrix.pt.bin }} .
+
+      - name: Upload ${{ matrix.pt.name }} binary
+        uses: actions/upload-artifact@v3
+        with:
+          name: ${{ matrix.pt.name }}-binary
+          path: ${{ matrix.pt.name }}/out/${{ matrix.pt.bin }}
+
+      - name: Archive full build folder
+        uses: actions/upload-artifact@v3
+        with:
+          name: ${{ matrix.pt.name }}-source
+          path: ${{ matrix.pt.name }}
