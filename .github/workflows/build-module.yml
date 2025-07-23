@@ -92,7 +92,6 @@ jobs:
             ver=$(curl -sL "${TERMUX_INDEX}/${pkg_path}/" \
               | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
               | head -1 | cut -d'_' -f2)
-            # Normalize pkg name to uppercase and replace '-' with '_'
             var_prefix=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')
             echo "${var_prefix}_VERSION=${ver}" >> $GITHUB_ENV
           done
@@ -124,19 +123,27 @@ jobs:
       - name: Prepare module directories
         run: |
           mkdir -p module/tor module/pluggable_transports module/arch
-          for arch in arm arm64 i686 x86_64; do
-            mkdir -p module/arch/$arch/lib
+          for arch in aarch64 arm i686 x86_64; do
+            folder=$arch
+            if [ "$arch" = "aarch64" ]; then
+              folder="arm64"
+            fi
+            mkdir -p module/arch/$folder/lib
           done
 
       - name: Extract .so from library packages
         run: |
           for arch in aarch64 arm i686 x86_64; do
+            folder=$arch
+            if [ "$arch" = "aarch64" ]; then
+              folder="arm64"
+            fi
             for pkg in liblzma libevent openssl resolv-conf zlib; do
               var_prefix=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')
               ver="${!var_prefix}_VERSION"
               deb="debs/${pkg}_${ver}_${arch}.deb"
               (
-                cd module/arch/$arch
+                cd module/arch/$folder
                 ar x "../../$deb" data.tar.xz
                 tar -xJf data.tar.xz \
                   --wildcards \
@@ -151,9 +158,13 @@ jobs:
       - name: Extract Tor binaries
         run: |
           for arch in aarch64 arm i686 x86_64; do
+            folder=$arch
+            if [ "$arch" = "aarch64" ]; then
+              folder="arm64"
+            fi
             deb="debs/tor_${TOR_VERSION}_${arch}.deb"
             (
-              cd module/arch/$arch
+              cd module/arch/$folder
               ar x "../../$deb" data.tar.xz
               tar -xJf data.tar.xz \
                 --wildcards \
