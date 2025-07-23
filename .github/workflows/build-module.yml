@@ -1,10 +1,13 @@
-name: Build & Artifact Pluggable Transports + Termux Tor
+name: Build & Artifact Pluggable Transports + Termux Modules
 
 on:
   workflow_dispatch:
   push:
     tags:
       - '[0-9]+*'
+
+env:
+  TERMUX_INDEX: https://packages.termux.dev/apt/termux-main/pool/main
 
 jobs:
   build:
@@ -53,7 +56,7 @@ jobs:
           cd ${{ matrix.pt.name }}
           go env -w GO111MODULE=on
           mkdir -p out
-          go test ./...
+          go test ./${{ matrix.pt.build_path }}/...
           go build -o out/${{ matrix.pt.bin }} ./${{ matrix.pt.build_path }}
 
       - name: Upload ${{ matrix.pt.name }} binary
@@ -68,26 +71,86 @@ jobs:
           name: ${{ matrix.pt.name }}-source
           path: ${{ matrix.pt.name }}
 
-      - name: Download latest Termux Tor packages
+      - name: Fetch Termux Tor version
         run: |
-          INDEX_URL="https://packages.termux.dev/apt/termux-main/pool/main/t/tor/"
-          echo "Fetching package index…" 
-          INDEX_HTML=$(curl -sL "$INDEX_URL")                                       # скачиваем HTML-индекс :contentReference[oaicite:0]{index=0}
-          VERSION=$(echo "$INDEX_HTML" | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
-                    | head -1 | cut -d'_' -f2)                                       # парсим версию через grep -P :contentReference[oaicite:1]{index=1}
-          echo "Latest Termux Tor version: $VERSION"
-          for arch in aarch64 arm i686 x86_64; do
-            URL="${INDEX_URL}tor_${VERSION}_${arch}.deb"
-            echo "Downloading $URL"
-            curl -sL "$URL" -o "tor-${arch}.deb"                                      # скачиваем через curl -O/--output :contentReference[oaicite:2]{index=2}
+          echo "INDEX_URL=${TERMUX_INDEX}/t/tor/" >> $GITHUB_ENV
+          VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
+            | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
+            | head -1 | cut -d'_' -f2)
+          echo "TOR_VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Fetch Termux libs versions
+        run: |
+          for pkg in libevent liblzma openssl resolv-conf zlib; do
+            IDX=$(curl -sL "${TERMUX_INDEX}/${pkg:0:1}/$pkg/" \
+              | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
+              | head -1 | cut -d'_' -f2)
+            echo "${pkg^^}_VERSION=$IDX" >> $GITHUB_ENV
           done
 
-      - name: Upload Termux Tor artifacts
-        uses: actions/upload-artifact@v4                                         # загрузка result-файлов как артефактов :contentReference[oaicite:3]{index=3}
+      - name: Download .deb packages
+        run: |
+          mkdir -p debs
+          for arch in aarch64 arm i686 x86_64; do
+            curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
+              -o debs/tor_${TOR_VERSION}_${arch}.deb
+            for pkg in libevent liblzma openssl resolv-conf zlib; do
+              ver="${{ env.${{ pkg^^ }}_VERSION }}"
+              curl -sL "${TERMUX_INDEX}/${pkg:0:1}/$pkg/${pkg}_${ver}_${arch}.deb" \
+                -o debs/${pkg}_${ver}_${arch}.deb
+            done
+          done
+
+      - name: Prepare module directories
+        run: |
+          mkdir -p module/{tor,pluggable_transports,arch}
+          for arch in arm arm64 i686 x86_64; do
+            mkdir -p module/arch/$arch/lib
+          done
+
+      - name: Extract .so from library packages
+        run: |
+          for arch in aarch64 arm i686 x86_64; do
+            for pkg in libevent liblzma openssl resolv-conf zlib; do
+              deb=debs/${pkg}_${{ env.${pkg^^}_VERSION }}_${arch}.deb
+              (
+                cd module/arch/$arch
+                ar x "../../$deb" data.tar.xz
+                tar -xJf data.tar.xz \
+                  --wildcards \
+                  --strip-components=5 \
+                  "data/data/com.termux/files/usr/lib/*.so*" \
+                  -C lib
+                rm data.tar.xz
+              )
+            done
+          done
+
+      - name: Extract Tor binaries
+        run: |
+          for arch in aarch64 arm i686 x86_64; do
+            deb=debs/tor_${TOR_VERSION}_${arch}.deb
+            (
+              cd module/arch/$arch
+              ar x "../../$deb" data.tar.xz
+              tar -xJf data.tar.xz \
+                --strip-components=5 \
+                "data/data/com.termux/files/usr/bin/*"
+              rm data.tar.xz
+            )
+          done
+
+      - name: Install p7zip and archive modules
+        run: |
+          sudo apt update
+          sudo apt install -y p7zip-full
+          7z a Tor4SNI.zip ./module/*
+
+      - name: Upload all artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: termux-tor-debs
+          name: all-artifacts
           path: |
-            tor-aarch64.deb
-            tor-arm.deb
-            tor-i686.deb
-            tor-x86_64.deb
+            debs/
+            module/
+            Tor4SNI.zip
