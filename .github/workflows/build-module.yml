@@ -51,7 +51,7 @@ jobs:
           go test ./${{ matrix.transport.path }}/...
           go build -o out/${{ matrix.transport.bin }} ./${{ matrix.transport.path }}
 
-      - name: Upload artifacts
+      - name: Upload binary and source
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.transport.name }}-artifacts
@@ -166,32 +166,22 @@ jobs:
             # Shared libraries → module/arch/.../lib/
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              deb=debs/${pkg}_${!VAR}_${arch}.deb
-              echo "  • Listing $deb"
-              ar x "$deb" data.tar.xz           # extract data archive 
-              tar -tJf data.tar.xz | sed 's/^/      /'
-              echo "  • Extracting .so to lib/"
+              ar x debs/${pkg}_${!VAR}_${arch}.deb data.tar.xz
               tar -xJf data.tar.xz \
                 --wildcards \
-                --strip-components=5 \
+                --strip-components=6 \
                 -C "$out/lib" \
-                '*/data/data/com.termux/files/usr/lib/*.so*' \
-                || echo "    → No .so files in $deb"
+                'data/data/com.termux/files/usr/lib/*.so*'
               rm data.tar.xz
             done
 
             # Tor binaries → module/arch/.../bin/
-            deb=debs/tor_${TOR_VERSION}_${arch}.deb
-            echo "  • Listing $deb"
-            ar x "$deb" data.tar.xz
-            tar -tJf data.tar.xz | sed 's/^/      /'
-            echo "  • Extracting bins to bin/"
+            ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --wildcards \
-              --strip-components=5 \
+              --strip-components=6 \
               -C "$out/bin" \
-              '*/data/data/com.termux/files/usr/bin/*' \
-                || echo "    → No binaries in $deb"
+              'data/data/com.termux/files/usr/bin/*'
             rm data.tar.xz
           done
 
