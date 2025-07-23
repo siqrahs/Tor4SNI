@@ -2,6 +2,7 @@ name: Build & Artifact Pluggable Transports
 
 on:
   workflow_dispatch:
+
   push:
     tags:
       - '[0-9]+*'
@@ -24,7 +25,7 @@ jobs:
             bin: conjure
 
     steps:
-      - name: Checkout transporter sources
+      - name: Checkout ${{ matrix.pt.name }}
         uses: actions/checkout@v4
         with:
           repository: gitlab.torproject.org/${{ matrix.pt.repo }}
@@ -33,23 +34,23 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v4
         with:
-          go-version: "1.21"
+          go-version: '1.21'
 
       - name: Build ${{ matrix.pt.name }}
-        working-directory: ${{ matrix.pt.name }}
         run: |
+          cd ${{ matrix.pt.name }}
           go env -w GO111MODULE=on
-          go test ./...  # optional, runs unit tests
+          go test ./...
           go build -o out/${{ matrix.pt.bin }} .
 
       - name: Upload ${{ matrix.pt.name }} binary
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.pt.name }}-binary
           path: ${{ matrix.pt.name }}/out/${{ matrix.pt.bin }}
 
-      - name: Archive full build folder
-        uses: actions/upload-artifact@v3
+      - name: Archive full source folder
+        uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.pt.name }}-source
           path: ${{ matrix.pt.name }}
