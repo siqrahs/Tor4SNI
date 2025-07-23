@@ -71,31 +71,37 @@ jobs:
           name: ${{ matrix.pt.name }}-source
           path: ${{ matrix.pt.name }}
 
-      - name: Fetch Termux Tor version
+      - name: Fetch latest Termux package versions
         run: |
-          echo "INDEX_URL=${TERMUX_INDEX}/t/tor/" >> $GITHUB_ENV
-          VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
+          # Tor
+          TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
             | head -1 | cut -d'_' -f2)
-          echo "TOR_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "TOR_VERSION=${TOR_VERSION}" >> $GITHUB_ENV
 
-      - name: Fetch Termux libs versions
-        run: |
+          # Libraries
           for pkg in libevent liblzma openssl resolv-conf zlib; do
-            IDX=$(curl -sL "${TERMUX_INDEX}/${pkg:0:1}/$pkg/" \
+            ver=$(curl -sL "${TERMUX_INDEX}/${pkg:0:1}/$pkg/" \
               | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
               | head -1 | cut -d'_' -f2)
-            echo "${pkg^^}_VERSION=$IDX" >> $GITHUB_ENV
+            # Переменная окружения в виде LIBEVENT_VERSION, LZMA_VERSION и т.д.
+            name=$(echo "${pkg^^}_VERSION")
+            echo "${name}=${ver}" >> $GITHUB_ENV
           done
 
-      - name: Download .deb packages
+      - name: Download all .deb packages
         run: |
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
+            # Tor
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
+
+            # Библиотеки
             for pkg in libevent liblzma openssl resolv-conf zlib; do
-              ver="${{ env.${{ pkg^^ }}_VERSION }}"
+              # Получаем значение переменной из окружения через косвенную подстановку
+              varname="${pkg^^}_VERSION"
+              ver="${!varname}"
               curl -sL "${TERMUX_INDEX}/${pkg:0:1}/$pkg/${pkg}_${ver}_${arch}.deb" \
                 -o debs/${pkg}_${ver}_${arch}.deb
             done
@@ -103,7 +109,7 @@ jobs:
 
       - name: Prepare module directories
         run: |
-          mkdir -p module/{tor,pluggable_transports,arch}
+          mkdir -p module/tor module/pluggable_transports module/arch
           for arch in arm arm64 i686 x86_64; do
             mkdir -p module/arch/$arch/lib
           done
@@ -112,7 +118,8 @@ jobs:
         run: |
           for arch in aarch64 arm i686 x86_64; do
             for pkg in libevent liblzma openssl resolv-conf zlib; do
-              deb=debs/${pkg}_${{ env.${pkg^^}_VERSION }}_${arch}.deb
+              ver="${!pkg^^}_VERSION"   # bash indirect expansion
+              deb="debs/${pkg}_${ver}_${arch}.deb"
               (
                 cd module/arch/$arch
                 ar x "../../$deb" data.tar.xz
@@ -129,13 +136,15 @@ jobs:
       - name: Extract Tor binaries
         run: |
           for arch in aarch64 arm i686 x86_64; do
-            deb=debs/tor_${TOR_VERSION}_${arch}.deb
+            deb="debs/tor_${TOR_VERSION}_${arch}.deb"
             (
               cd module/arch/$arch
               ar x "../../$deb" data.tar.xz
               tar -xJf data.tar.xz \
+                --wildcards \
                 --strip-components=5 \
-                "data/data/com.termux/files/usr/bin/*"
+                "data/data/com.termux/files/usr/bin/*" \
+                -C .
               rm data.tar.xz
             )
           done
