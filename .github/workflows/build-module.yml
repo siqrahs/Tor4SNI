@@ -10,14 +10,13 @@ env:
   TERMUX_INDEX: https://packages.termux.dev/apt/termux-main/pool/main
 
 jobs:
-
   build-pluggable-transports:
-    name: Build Pluggable Transports
+    name: 🔧 Build Pluggable Transports
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        pt:
+        transport:
           - name: lyrebird
             repo: tpo/anti-censorship/pluggable-transports/lyrebird
             path: cmd/lyrebird
@@ -30,137 +29,149 @@ jobs:
             repo: tpo/anti-censorship/pluggable-transports/conjure
             path: client/conjure
             bin: conjure
-    steps:
-      - name: Checkout ${{ matrix.pt.name }}
-        uses: actions/checkout@v4 :contentReference[oaicite:14]{index=14}
 
-      - name: Set up Go
+    steps:
+      - name: Checkout ${{ matrix.transport.name }}
+        uses: actions/checkout@v4
+        with:
+          # Для приватного GitLab‑репо
+          repository: gitlab.torproject.org/${{ matrix.transport.repo }}
+          token: ${{ secrets.GITLAB_TOKEN }}
+          path: ${{ matrix.transport.name }}
+
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
-          go-version: '1.21' :contentReference[oaicite:15]{index=15}
+          go-version: '1.21'
 
-      - name: Build ${{ matrix.pt.name }}
+      - name: Build ${{ matrix.transport.name }}
         run: |
-          cd ${{ matrix.pt.name }}
+          cd ${{ matrix.transport.name }}
           go env -w GO111MODULE=on
           mkdir -p out
-          go test ./${{ matrix.pt.path }}/...
-          go build -o out/${{ matrix.pt.bin }} ./${{ matrix.pt.path }}
+          go test ./${{ matrix.transport.path }}/...
+          go build -o out/${{ matrix.transport.bin }} ./${{ matrix.transport.path }}
 
-      - name: Upload binary
+      - name: Upload binary for ${{ matrix.transport.name }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.pt.name }}-binary
-          path: ${{ matrix.pt.name }}/out/${{ matrix.pt.bin }} :contentReference[oaicite:16]{index=16}
+          name: ${{ matrix.transport.name }}-binary
+          path: ${{ matrix.transport.name }}/out/${{ matrix.transport.bin }}
 
-      - name: Upload source
+      - name: Upload source for ${{ matrix.transport.name }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.pt.name }}-source
-          path: ${{ matrix.pt.name }} :contentReference[oaicite:17]{index=17}
+          name: ${{ matrix.transport.name }}-source
+          path: ${{ matrix.transport.name }}
 
   build-sniproxy:
-    name: Build SNIProxy
+    name: 🚀 Build SNIProxy
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout (optional)
-        uses: actions/checkout@v4 :contentReference[oaicite:18]{index=18}
 
-      - name: Set up Go
+    steps:
+      - name: Checkout SNIProxy
+        uses: actions/checkout@v4
+        with:
+          repository: ameshkov/sniproxy
+          path: sniproxy
+
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
-          go-version: '1.21' :contentReference[oaicite:19]{index=19}
-
-      - name: Clone SNIProxy
-        run: git clone https://github.com/ameshkov/sniproxy.git sniproxy :contentReference[oaicite:20]{index=20}
+          go-version: '1.21'
 
       - name: Build SNIProxy
         run: |
           cd sniproxy
           go env -w GO111MODULE=on
           go test ./...
-          go build -o sniproxy ./… :contentReference[oaicite:21]{index=21}
+          go build -o sniproxy ./cmd/sniproxy
 
       - name: Upload SNIProxy binary
         uses: actions/upload-artifact@v4
         with:
           name: sniproxy-binary
-          path: sniproxy/sniproxy :contentReference[oaicite:22]{index=22}
+          path: sniproxy/sniproxy
 
   build-magisk-module:
-    name: Build Magisk Module
+    name: 📦 Build Magisk Module
     runs-on: ubuntu-latest
+
     steps:
-      - name: Install tools
+      - name: Install prerequisites
         run: |
           sudo apt update
-          sudo apt install -y p7zip-full binutils xz-utils
+          sudo apt install -y p7zip-full binutils xz-utils curl
 
-      - name: Fetch versions
+      - name: Prepare Magisk module layout
         run: |
-          TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
-            | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
-            | head -1 | cut -d'_' -f2)
+          mkdir -p module/{arch/{arm,arm64,i686,x86_64}/lib,system/bin,post-fs-data.d}
+          cat > module/module.prop <<EOF
+          id=com.example.tor4sni
+          name=Tor4SNI Magisk Module
+          version=1.0
+          versionCode=1
+          EOF
+
+      - name: Fetch Termux package versions
+        run: |
+          TOR_VERSION=$(curl -sL ${TERMUX_INDEX}/t/tor/ \
+            | grep -oP 'tor_[\d\.]+' | head -1 | cut -d_ -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
-          declare -A paths=(
+          declare -A pkg_paths=(
             [liblzma]=libl/liblzma
             [libevent]=libe/libevent
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
           )
-          for pkg in "${!paths[@]}"; do
-            ver=$(curl -sL "${TERMUX_INDEX}/${paths[$pkg]}/" \
-              | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
-              | head -1 | cut -d'_' -f2)
-            name=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-            echo "${name}=${ver}" >> $GITHUB_ENV
+          for pkg in "${!pkg_paths[@]}"; do
+            ver=$(curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/ \
+              | grep -oP "${pkg}_[\d\.]+" | head -1 | cut -d_ -f2)
+            # заменяем '-' на '_' и в верхний регистр
+            envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+            echo "${envname}=${ver}" >> $GITHUB_ENV
           done
 
       - name: Download .deb packages
         run: |
           mkdir -p debs
-          for arch in aarch64 arm i686 x86_64; do
-            curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
+          archs=(aarch64 arm i686 x86_64)
+          for arch in "${archs[@]}"; do
+            curl -sL ${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
-            for pkg in "${!paths[@]}"; do
-              ver="${!$(echo $pkg | tr '[:lower:]-' '[:upper:]_')}_VERSION"
-              curl -sL "${TERMUX_INDEX}/${paths[$pkg]}/${pkg}_${ver}_${arch}.deb" \
+            for pkg in "${!pkg_paths[@]}"; do
+              ver="${!$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION}"
+              curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${ver}_${arch}.deb \
                 -o debs/${pkg}_${ver}_${arch}.deb
             done
           done
 
-      - name: Prepare module layout
-        run: |
-          mkdir -p module/{META-INF/system,module.prop,system,post-fs-data.d}
-          mkdir -p module/arch/{arm,arm64,i686,x86_64}/lib
-
       - name: Extract libraries & binaries
         run: |
-          for arch in aarch64 arm i686 x86_64; do
-            outdir=module/arch/${arch/aarch64/arm64}
-            for pkg in liblzma libevent openssl resolv-conf zlib; do
-              ver="${!$(echo $pkg | tr '[:lower:]-' '[:upper:]_')}_VERSION"
+          archs=(aarch64 arm i686 x86_64)
+          for arch in "${archs[@]}"; do
+            out=module/arch/${arch/aarch64/arm64}
+            for pkg in "${!pkg_paths[@]}"; do
+              ver="${!$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION}"
               ar x debs/${pkg}_${ver}_${arch}.deb data.tar.xz
-              tar -xJf data.tar.xz \
-                --strip-components=5 \
-                -C $outdir/lib data/data/com.termux/files/usr/lib/*.so*
+              tar -xJf data.tar.xz --strip-components=5 \
+                -C ${out}/lib data/data/com.termux/files/usr/lib/*.so*
               rm data.tar.xz
             done
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
-            tar -xJf data.tar.xz \
-              --strip-components=5 \
-              -C $outdir data/data/com.termux/files/usr/bin/*
+            tar -xJf data.tar.xz --strip-components=5 \
+              -C ${out} data/data/com.termux/files/usr/bin/*
             rm data.tar.xz
           done
 
-      - name: Package Magisk module
+      - name: Pack Magisk module
         run: |
-          7z a MagiskModule.zip module/*
+          7z a Tor4SNI-Magisk.zip module/*
 
-      - name: Upload Magisk ZIP
+      - name: Upload Magisk module
         uses: actions/upload-artifact@v4
         with:
-          name: magisk-module
-          path: MagiskModule.zip :contentReference[oaicite:23]{index=23}
+          name: magisk-module-zip
+          path: Tor4SNI-Magisk.zip
