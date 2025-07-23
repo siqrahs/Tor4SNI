@@ -73,13 +73,13 @@ jobs:
 
       - name: Fetch latest Termux package versions
         run: |
-          # Tor
+          # Tor version
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
             | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=${TOR_VERSION}" >> $GITHUB_ENV
 
-          # Libraries
+          # Library versions (replace '-' with '_' for env var names)
           declare -A paths=(
             [liblzma]=libl/liblzma
             [libevent]=libe/libevent
@@ -92,9 +92,11 @@ jobs:
             ver=$(curl -sL "${TERMUX_INDEX}/${pkg_path}/" \
               | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
               | head -1 | cut -d'_' -f2)
-            name=$(echo "${pkg^^}_VERSION")
-            echo "${name}=${ver}" >> $GITHUB_ENV
+            # Normalize pkg name to uppercase and replace '-' with '_'
+            var_prefix=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')
+            echo "${var_prefix}_VERSION=${ver}" >> $GITHUB_ENV
           done
+
       - name: Download all .deb packages
         run: |
           mkdir -p debs
@@ -106,16 +108,15 @@ jobs:
             [zlib]=z/zlib
           )
           for arch in aarch64 arm i686 x86_64; do
-            # Tor
+            # Download Tor
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
 
-            # Библиотеки
+            # Download libraries
             for pkg in "${!paths[@]}"; do
-              path=${paths[$pkg]}
-              varname="${pkg^^}_VERSION"
-              ver="${!varname}"
-              curl -sL "${TERMUX_INDEX}/${path}/${pkg}_${ver}_${arch}.deb" \
+              var_prefix=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')
+              ver="${!var_prefix}_VERSION"
+              curl -sL "${TERMUX_INDEX}/${paths[$pkg]}/${pkg}_${ver}_${arch}.deb" \
                 -o debs/${pkg}_${ver}_${arch}.deb
             done
           done
@@ -129,17 +130,10 @@ jobs:
 
       - name: Extract .so from library packages
         run: |
-          declare -A paths=(
-            [liblzma]=libl/liblzma
-            [libevent]=libe/libevent
-            [openssl]=o/openssl
-            [resolv-conf]=r/resolv-conf
-            [zlib]=z/zlib
-          )
           for arch in aarch64 arm i686 x86_64; do
-            for pkg in "${!paths[@]}"; do
-              varname="${pkg^^}_VERSION"
-              ver="${!varname}"
+            for pkg in liblzma libevent openssl resolv-conf zlib; do
+              var_prefix=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')
+              ver="${!var_prefix}_VERSION"
               deb="debs/${pkg}_${ver}_${arch}.deb"
               (
                 cd module/arch/$arch
