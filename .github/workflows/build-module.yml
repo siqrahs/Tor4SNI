@@ -1,4 +1,5 @@
 name: "CI: Transports, SNIProxy & Magisk Module"
+
 on:
   workflow_dispatch:
   push:
@@ -81,7 +82,7 @@ jobs:
           cd sniproxy
           go env -w GO111MODULE=on
           go test ./...
-          go build -o sniproxy ./cmd/sniproxy
+          go build -o sniproxy .
 
       - name: Upload SNIProxy binary
         uses: actions/upload-artifact@v4
@@ -92,6 +93,7 @@ jobs:
   build-magisk-module:
     name: 📦 Build Magisk Module
     runs-on: ubuntu-latest
+
     steps:
       - name: Install prerequisites
         run: |
@@ -111,7 +113,7 @@ jobs:
       - name: Fetch Termux package versions
         run: |
           TOR_VERSION=$(curl -sL ${TERMUX_INDEX}/t/tor/ \
-            | grep -oP 'tor_[\d\.]+' | head -1 | cut -d_ -f2)
+            | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
           declare -A pkg_paths=(
@@ -122,13 +124,13 @@ jobs:
             [zlib]=z/zlib
           )
           for pkg in "${!pkg_paths[@]}"; do
-            VER=$(curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/ \
-              | grep -oP "${pkg}_[\d\.]+" | head -1 | cut -d_ -f2)
-            ENVNAME=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-            echo "${ENVNAME}=${VER}" >> $GITHUB_ENV
+            ver=$(curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/ \
+              | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -1 | cut -d'_' -f2)
+            envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+            echo "${envname}=${ver}" >> $GITHUB_ENV
           done
 
-      - name: Download and extract .deb packages
+      - name: Download .deb packages
         run: |
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
@@ -140,23 +142,33 @@ jobs:
               curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${VER}_${arch}.deb \
                 -o debs/${pkg}_${VER}_${arch}.deb
             done
+          done
 
-            OUT=module/arch/${arch/aarch64/arm64}
-            # extract libraries
+      - name: Extract libraries & binaries
+        run: |
+          for arch in aarch64 arm i686 x86_64; do
+            out_dir=module/arch/${arch/aarch64/arm64}
+
+            # Extract shared libraries
             for pkg in "${!pkg_paths[@]}"; do
               ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               VER="${!ENVVAR}"
               ar x debs/${pkg}_${VER}_${arch}.deb data.tar.xz
               tar -xJf data.tar.xz \
-                --strip-components=5 \
-                -C ${OUT}/lib data/data/com.termux/files/usr/lib/*.so*
+                --wildcards \
+                --strip-components=1 \
+                -C "${out_dir}/lib" \
+                'usr/lib/*.so*'
               rm data.tar.xz
             done
-            # extract tor binary
+
+            # Extract Tor binary
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
-              --strip-components=5 \
-              -C ${OUT} data/data/com.termux/files/usr/bin/*
+              --wildcards \
+              --strip-components=1 \
+              -C "${out_dir}" \
+              'usr/bin/*'
             rm data.tar.xz
           done
 
