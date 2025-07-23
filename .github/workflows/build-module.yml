@@ -10,7 +10,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false        # не отменять все задачи при одной ошибке :contentReference[oaicite:4]{index=4}
+      fail-fast: false
       matrix:
         pt:
           - name: lyrebird
@@ -24,16 +24,14 @@ jobs:
           - name: conjure
             repo: tpo/anti-censorship/pluggable-transports/conjure
             bin: conjure
-            build_path: ./client/conjure
+            build_path: client/conjure
 
     steps:
       - name: Clone ${{ matrix.pt.name }} from GitLab
-        # actions/checkout не поддерживает GitLab-URL :contentReference[oaicite:5]{index=5}
         env:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
         run: |
-          git clone https://oauth2:${GITLAB_TOKEN}@gitlab.torproject.org/${{ matrix.pt.repo }}.git ${{ matrix.pt.name }} 
-          # рекомендуемый способ клонирования приватных GitLab-репозиториев :contentReference[oaicite:6]{index=6}
+          git clone https://oauth2:${GITLAB_TOKEN}@gitlab.torproject.org/${{ matrix.pt.repo }}.git ${{ matrix.pt.name }}
 
       - name: Set up Go
         uses: actions/setup-go@v4
@@ -49,16 +47,14 @@ jobs:
           key: ${{ runner.os }}-go-${{ matrix.pt.name }}-${{ hashFiles(format('{0}/go.sum', matrix.pt.name)) }}
           restore-keys: |
             ${{ runner.os }}-go-${{ matrix.pt.name }}-
-        # кэшируем зависимости модулей, чтобы не скачивать их заново :contentReference[oaicite:7]{index=7}
 
       - name: Build ${{ matrix.pt.name }}
         run: |
           cd ${{ matrix.pt.name }}
           go env -w GO111MODULE=on
           mkdir -p out
-          go test ./...
-          go build -o out/${{ matrix.pt.bin }} ${{ matrix.pt.build_path }}
-          # go build компилирует указанный пакет или файлы, подавляя _test.go :contentReference[oaicite:8]{index=8}
+          go test ./${{ matrix.pt.build_path }}/...
+          go build -o out/${{ matrix.pt.bin }} ./${{ matrix.pt.build_path }}
 
       - name: Upload ${{ matrix.pt.name }} binary
         uses: actions/upload-artifact@v4
