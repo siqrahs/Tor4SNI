@@ -38,7 +38,7 @@ jobs:
         run: |
           git clone https://oauth2:${GITLAB_TOKEN}@gitlab.torproject.org/${{ matrix.transport.repo }}.git ${{ matrix.transport.name }}
 
-      - name: Set up Go 1.21
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
           go-version: '1.21'
@@ -51,7 +51,7 @@ jobs:
           go test ./${{ matrix.transport.path }}/...
           go build -o out/${{ matrix.transport.bin }} ./${{ matrix.transport.path }}
 
-      - name: Upload binary and source
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.transport.name }}-artifacts
@@ -70,7 +70,7 @@ jobs:
           repository: ameshkov/sniproxy
           path: sniproxy
 
-      - name: Set up Go 1.21
+      - name: Set up Go 1.21
         uses: actions/setup-go@v4
         with:
           go-version: '1.21'
@@ -81,7 +81,6 @@ jobs:
           go env -w GO111MODULE=on
           go test ./...
           go build -o sniproxy .
-
       - name: Upload SNIProxy binary
         uses: actions/upload-artifact@v4
         with:
@@ -96,7 +95,7 @@ jobs:
       - name: Install prerequisites
         run: |
           sudo apt update
-          sudo apt install -y p7zip-full binutils xz-utils curl
+          sudo apt install -y p7zip-full binutils xz-utils curl dpkg  # dpkg includes dpkg-deb :contentReference[oaicite:3]{index=3}
 
       - name: Prepare module layout
         run: |
@@ -112,7 +111,7 @@ jobs:
       - name: Fetch Termux package versions
         run: |
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
-            | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
+            | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
           declare -A pkg_paths=(
@@ -124,7 +123,7 @@ jobs:
           )
           for pkg in "${!pkg_paths[@]}"; do
             VER=$(curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/" \
-              | grep -oP "${pkg}_[^_]+" | head -1 | cut -d'_' -f2)
+              | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" | head -1 | cut -d'_' -f2)
             ENVNAME=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
             echo "${ENVNAME}=${VER}" >> $GITHUB_ENV
           done
@@ -149,7 +148,7 @@ jobs:
             done
           done
 
-      - name: Extract libraries & binaries
+      - name: Extract libraries & binaries via dpkg-deb
         run: |
           declare -A pkg_paths=(
             [libevent]=libe/libevent
@@ -163,30 +162,28 @@ jobs:
             echo "→ Extracting for $arch → $out"
             mkdir -p "$out/lib" "$out/bin"
 
-            # Shared libraries → module/arch/.../lib/
+            # Shared libraries (*.so*) → lib/
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              ar x debs/${pkg}_${!VAR}_${arch}.deb data.tar.xz
-              tar -xJf data.tar.xz \
-                --wildcards \
-                --strip-components=6 \
-                -C "$out/lib" \
-                'data/data/com.termux/files/usr/lib/*.so*'
-              rm data.tar.xz
+              deb=debs/${pkg}_${!VAR}_${arch}.deb
+              echo "  • Unpacking $deb"
+              dpkg-deb -x "$deb" tmp/          # unpack entire data tree :contentReference[oaicite:4]{index=4}
+              cp tmp/data/data/com.termux/files/usr/lib/*.so* "$out/lib/" \
+                || echo "    → No .so files in $deb"
+              rm -rf tmp
             done
 
-            # Tor binaries → module/arch/.../bin/
-            ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
-            tar -xJf data.tar.xz \
-              --wildcards \
-              --strip-components=6 \
-              -C "$out/bin" \
-              'data/data/com.termux/files/usr/bin/*'
-            rm data.tar.xz
+            # Tor binaries → bin/
+            deb=debs/tor_${TOR_VERSION}_${arch}.deb
+            echo "  • Unpacking $deb"
+            dpkg-deb -x "$deb" tmp/
+            cp tmp/data/data/com.termux/files/usr/bin/* "$out/bin/" \
+              || echo "    → No binaries in $deb"
+            rm -rf tmp
           done
 
       - name: Package Magisk module
-        run: 7z a Tor4SNI-Magisk.zip module/*
+        run: 7z a Tor4SNI-Magisk.zip module/*  # archiving with 7zip :contentReference[oaicite:5]{index=5}
 
       - name: Upload Magisk ZIP
         uses: actions/upload-artifact@v4
