@@ -65,6 +65,7 @@ jobs:
   build-sniproxy:
     name: 🚀 Build SNIProxy
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout SNIProxy
         uses: actions/checkout@v4
@@ -93,6 +94,7 @@ jobs:
   build-magisk-module:
     name: 📦 Build Magisk Module
     runs-on: ubuntu-latest
+
     steps:
       - name: Install prerequisites
         run: |
@@ -146,11 +148,11 @@ jobs:
           )
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
-            # Tor .deb
+            # Download Tor .deb
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
 
-            # Libraries .deb
+            # Download library .deb
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!VAR}_${arch}.deb" \
@@ -158,7 +160,7 @@ jobs:
             done
           done
 
-      - name: Extract libraries & binaries
+      - name: Extract libraries & binaries with debug
         run: |
           declare -A pkg_paths=(
             [libevent]=libe/libevent
@@ -169,26 +171,37 @@ jobs:
           )
           for arch in aarch64 arm i686 x86_64; do
             out=module/arch/${arch/aarch64/arm64}
+            echo "Processing $arch → $out"
 
-            # Extract shared libraries (*.so)
+            # Extract shared libraries
             for pkg in "${!pkg_paths[@]}"; do
               VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              ar x debs/${pkg}_${!VAR}_${arch}.deb data.tar.xz
+              deb=debs/${pkg}_${!VAR}_${arch}.deb
+              echo "  Listing $deb:"
+              ar x "$deb" data.tar.xz
+              tar -tJf data.tar.xz | sed 's/^/    /'
+              echo "  Extracting .so files for $pkg"
               tar -xJf data.tar.xz \
                 --wildcards \
                 --strip-components=5 \
-                -C "${out}/lib" \
-                'data/data/com.termux/files/usr/lib/*.so*'
+                -C "$out/lib" \
+                'data/data/com.termux/files/usr/lib/*.so*' \
+                || echo "    → No .so files found"
               rm data.tar.xz
             done
 
             # Extract Tor binaries
-            ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
+            deb=debs/tor_${TOR_VERSION}_${arch}.deb
+            echo "  Listing $deb:"
+            ar x "$deb" data.tar.xz
+            tar -tJf data.tar.xz | sed 's/^/    /'
+            echo "  Extracting Tor binaries"
             tar -xJf data.tar.xz \
               --wildcards \
-                --strip-components=5 \
-                -C "${out}" \
-                'data/data/com.termux/files/usr/bin/*'
+              --strip-components=5 \
+              -C "$out" \
+              'data/data/com.termux/files/usr/bin/*' \
+              || echo "    → No binaries found"
             rm data.tar.xz
           done
 
