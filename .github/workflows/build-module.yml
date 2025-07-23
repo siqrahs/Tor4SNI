@@ -113,7 +113,7 @@ jobs:
       - name: Fetch Termux package versions
         run: |
           # Tor version
-          TOR_VERSION=$(curl -sL ${TERMUX_INDEX}/t/tor/ \
+          TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
             | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
@@ -127,7 +127,7 @@ jobs:
             [zlib]=z/zlib
           )
           for pkg in "${!pkg_paths[@]}"; do
-            ver=$(curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/ \
+            ver=$(curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/" \
               | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
               | head -1 | cut -d'_' -f2)
             envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
@@ -138,12 +138,12 @@ jobs:
         run: |
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
-            curl -sL ${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb \
+            curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
             for pkg in "${!pkg_paths[@]}"; do
               ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               VER="${!ENVVAR}"
-              curl -sL ${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${VER}_${arch}.deb \
+              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${VER}_${arch}.deb" \
                 -o debs/${pkg}_${VER}_${arch}.deb
             done
           done
@@ -170,9 +170,9 @@ jobs:
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --wildcards \
-              --strip-components=1 \
-              -C "${out_dir}" \
-              'usr/bin/*'
+                --strip-components=1 \
+                -C "${out_dir}" \
+                'usr/bin/*'
             rm data.tar.xz
           done
 
