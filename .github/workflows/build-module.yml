@@ -65,7 +65,6 @@ jobs:
   build-sniproxy:
     name: 🚀 Build SNIProxy
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout SNIProxy
         uses: actions/checkout@v4
@@ -94,7 +93,6 @@ jobs:
   build-magisk-module:
     name: 📦 Build Magisk Module
     runs-on: ubuntu-latest
-
     steps:
       - name: Install prerequisites
         run: |
@@ -113,13 +111,13 @@ jobs:
 
       - name: Fetch Termux package versions
         run: |
-          # Tor version
+          # Fetch latest Tor version
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[^_]+' \
             | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
-          # Library paths
+          # Define library package paths
           declare -A pkg_paths=(
             [libevent]=libe/libevent
             [liblzma]=libl/liblzma
@@ -127,14 +125,15 @@ jobs:
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
           )
+
+          # Fetch each library's latest version
           for pkg in "${!pkg_paths[@]}"; do
-            ver=$(curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/" \
+            VER=$(curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/" \
               | grep -oP "${pkg}_[^_]+" \
               | head -1 | cut -d'_' -f2)
-            envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-            echo "${envname}=${ver}" >> $GITHUB_ENV
+            ENVNAME=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+            echo "${ENVNAME}=${VER}" >> $GITHUB_ENV
           done
-      # :contentReference[oaicite:3]{index=3}
 
       - name: Download .deb packages
         run: |
@@ -147,12 +146,15 @@ jobs:
           )
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
+            # Tor .deb
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
+
+            # Libraries .deb
             for pkg in "${!pkg_paths[@]}"; do
-              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!varname}_${arch}.deb" \
-                -o debs/${pkg}_${!varname}_${arch}.deb
+              VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!VAR}_${arch}.deb" \
+                -o debs/${pkg}_${!VAR}_${arch}.deb
             done
           done
 
@@ -166,28 +168,28 @@ jobs:
             [zlib]=z/zlib
           )
           for arch in aarch64 arm i686 x86_64; do
-            out_dir=module/arch/${arch/aarch64/arm64}
+            out=module/arch/${arch/aarch64/arm64}
 
-            # Shared libraries (*.so) from Termux prefix
+            # Extract shared libraries (*.so)
             for pkg in "${!pkg_paths[@]}"; do
-              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              ar x debs/${pkg}_${!varname}_${arch}.deb data.tar.xz
+              VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+              ar x debs/${pkg}_${!VAR}_${arch}.deb data.tar.xz
               tar -xJf data.tar.xz \
                 --wildcards \
                 --strip-components=5 \
-                -C "${out_dir}/lib" \
+                -C "${out}/lib" \
                 'data/data/com.termux/files/usr/lib/*.so*'
               rm data.tar.xz
-            done :contentReference[oaicite:4]{index=4}
+            done
 
-            # Tor binaries from Termux prefix
+            # Extract Tor binaries
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --wildcards \
-              --strip-components=5 \
-              -C "${out_dir}" \
-              'data/data/com.termux/files/usr/bin/*'
-            rm data.tar.xz :contentReference[oaicite:5]{index=5}
+                --strip-components=5 \
+                -C "${out}" \
+                'data/data/com.termux/files/usr/bin/*'
+            rm data.tar.xz
           done
 
       - name: Package Magisk module
