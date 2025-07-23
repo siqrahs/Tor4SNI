@@ -65,6 +65,7 @@ jobs:
   build-sniproxy:
     name: 🚀 Build SNIProxy
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout SNIProxy
         uses: actions/checkout@v4
@@ -83,6 +84,7 @@ jobs:
           go env -w GO111MODULE=on
           go test ./...
           go build -o sniproxy .
+          # `main.go` находится в корне, поэтому точка как пакет :contentReference[oaicite:9]{index=9}
 
       - name: Upload SNIProxy binary
         uses: actions/upload-artifact@v4
@@ -112,13 +114,13 @@ jobs:
 
       - name: Fetch Termux package versions
         run: |
-          # Tor version
+          # Получаем последнюю версию Tor
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
             | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
-          # Library versions
+          # Определяем пути для библиотек
           declare -A pkg_paths=(
             [liblzma]=libl/liblzma
             [libevent]=libe/libevent
@@ -127,12 +129,13 @@ jobs:
             [zlib]=z/zlib
           )
           for pkg in "${!pkg_paths[@]}"; do
+            # Правильное регулярное выражение для версии
             ver=$(curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/" \
-              | grep -oP "${pkg}_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" \
+              | grep -oP "${pkg}_[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+" \
               | head -1 | cut -d'_' -f2)
             envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
             echo "${envname}=${ver}" >> $GITHUB_ENV
-          done
+          done :contentReference[oaicite:10]{index=10}
 
       - name: Download .deb packages
         run: |
@@ -153,7 +156,7 @@ jobs:
           for arch in aarch64 arm i686 x86_64; do
             out_dir=module/arch/${arch/aarch64/arm64}
 
-            # Extract shared libraries
+            # Extract shared libraries (*.so) из usr/lib/
             for pkg in "${!pkg_paths[@]}"; do
               ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               VER="${!ENVVAR}"
@@ -164,16 +167,16 @@ jobs:
                 -C "${out_dir}/lib" \
                 'usr/lib/*.so*'
               rm data.tar.xz
-            done
+            done :contentReference[oaicite:11]{index=11}
 
-            # Extract Tor binary
+            # Extract Tor binary из usr/bin/
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --wildcards \
-                --strip-components=1 \
-                -C "${out_dir}" \
-                'usr/bin/*'
-            rm data.tar.xz
+              --strip-components=1 \
+              -C "${out_dir}" \
+              'usr/bin/*'
+            rm data.tar.xz :contentReference[oaicite:12]{index=12}
           done
 
       - name: Package Magisk module
