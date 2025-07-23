@@ -1,4 +1,4 @@
-name: Build & Artifact Pluggable Transports
+name: Build & Artifact Pluggable Transports + Termux Tor
 
 on:
   workflow_dispatch:
@@ -67,3 +67,27 @@ jobs:
         with:
           name: ${{ matrix.pt.name }}-source
           path: ${{ matrix.pt.name }}
+
+      - name: Download latest Termux Tor packages
+        run: |
+          INDEX_URL="https://packages.termux.dev/apt/termux-main/pool/main/t/tor/"
+          echo "Fetching package index…" 
+          INDEX_HTML=$(curl -sL "$INDEX_URL")                                       # скачиваем HTML-индекс :contentReference[oaicite:0]{index=0}
+          VERSION=$(echo "$INDEX_HTML" | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
+                    | head -1 | cut -d'_' -f2)                                       # парсим версию через grep -P :contentReference[oaicite:1]{index=1}
+          echo "Latest Termux Tor version: $VERSION"
+          for arch in aarch64 arm i686 x86_64; do
+            URL="${INDEX_URL}tor_${VERSION}_${arch}.deb"
+            echo "Downloading $URL"
+            curl -sL "$URL" -o "tor-${arch}.deb"                                      # скачиваем через curl -O/--output :contentReference[oaicite:2]{index=2}
+          done
+
+      - name: Upload Termux Tor artifacts
+        uses: actions/upload-artifact@v4                                         # загрузка result-файлов как артефактов :contentReference[oaicite:3]{index=3}
+        with:
+          name: termux-tor-debs
+          path: |
+            tor-aarch64.deb
+            tor-arm.deb
+            tor-i686.deb
+            tor-x86_64.deb
