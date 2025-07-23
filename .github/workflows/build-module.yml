@@ -2,7 +2,6 @@ name: Build & Artifact Pluggable Transports
 
 on:
   workflow_dispatch:
-
   push:
     tags:
       - '[0-9]+*'
@@ -25,11 +24,11 @@ jobs:
             bin: conjure
 
     steps:
-      - name: Checkout ${{ matrix.pt.name }}
-        uses: actions/checkout@v4
-        with:
-          repository: gitlab.torproject.org/${{ matrix.pt.repo }}
-          path: ${{ matrix.pt.name }}
+      - name: Clone ${{ matrix.pt.name }} from GitLab
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          git clone https://oauth2:${GITLAB_TOKEN}@gitlab.torproject.org/${{ matrix.pt.repo }}.git ${{ matrix.pt.name }}
 
       - name: Set up Go
         uses: actions/setup-go@v4
