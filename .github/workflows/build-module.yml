@@ -113,68 +113,81 @@ jobs:
 
       - name: Fetch Termux package versions
         run: |
-          # Получаем последнюю версию Tor
+          # Tor version
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
-            | grep -oP 'tor_[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' \
+            | grep -oP 'tor_[^_]+' \
             | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
-          # Определяем пути для библиотек
+          # Library paths
           declare -A pkg_paths=(
-            [liblzma]=libl/liblzma
             [libevent]=libe/libevent
+            [liblzma]=libl/liblzma
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
           )
           for pkg in "${!pkg_paths[@]}"; do
             ver=$(curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/" \
-              | grep -oP "${pkg}_[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+" \
+              | grep -oP "${pkg}_[^_]+" \
               | head -1 | cut -d'_' -f2)
             envname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
             echo "${envname}=${ver}" >> $GITHUB_ENV
           done
+      # :contentReference[oaicite:3]{index=3}
 
       - name: Download .deb packages
         run: |
+          declare -A pkg_paths=(
+            [libevent]=libe/libevent
+            [liblzma]=libl/liblzma
+            [openssl]=o/openssl
+            [resolv-conf]=r/resolv-conf
+            [zlib]=z/zlib
+          )
           mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
             for pkg in "${!pkg_paths[@]}"; do
-              ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              VER="${!ENVVAR}"
-              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${VER}_${arch}.deb" \
-                -o debs/${pkg}_${VER}_${arch}.deb
+              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!varname}_${arch}.deb" \
+                -o debs/${pkg}_${!varname}_${arch}.deb
             done
           done
 
       - name: Extract libraries & binaries
         run: |
+          declare -A pkg_paths=(
+            [libevent]=libe/libevent
+            [liblzma]=libl/liblzma
+            [openssl]=o/openssl
+            [resolv-conf]=r/resolv-conf
+            [zlib]=z/zlib
+          )
           for arch in aarch64 arm i686 x86_64; do
             out_dir=module/arch/${arch/aarch64/arm64}
 
-            # Extract shared libraries
+            # Shared libraries (*.so) from Termux prefix
             for pkg in "${!pkg_paths[@]}"; do
-              ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              VER="${!ENVVAR}"
-              ar x debs/${pkg}_${VER}_${arch}.deb data.tar.xz
+              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+              ar x debs/${pkg}_${!varname}_${arch}.deb data.tar.xz
               tar -xJf data.tar.xz \
                 --wildcards \
-                --strip-components=1 \
+                --strip-components=5 \
                 -C "${out_dir}/lib" \
-                "usr/lib/*.so*"
+                'data/data/com.termux/files/usr/lib/*.so*'
               rm data.tar.xz
-            done
+            done :contentReference[oaicite:4]{index=4}
 
-            # Extract Tor binary
+            # Tor binaries from Termux prefix
             ar x debs/tor_${TOR_VERSION}_${arch}.deb data.tar.xz
             tar -xJf data.tar.xz \
               --wildcards \
-              --strip-components=1 \
+              --strip-components=5 \
               -C "${out_dir}" \
-              "usr/bin/*"
-            rm data.tar.xz
+              'data/data/com.termux/files/usr/bin/*'
+            rm data.tar.xz :contentReference[oaicite:5]{index=5}
           done
 
       - name: Package Magisk module
