@@ -1,6 +1,6 @@
 name: Build Tor4SNI
 
-run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || 'CI build' }}
+run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || '10' }}
 
 on:
   push:
@@ -18,14 +18,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Build
         run: |
           sudo apt-get update
-          sudo apt-get install -y curl xz-utils dpkg-dev coreutils zip
-
-      - name: Prepare env & module skeleton
-        shell: bash
-        run: |
+          sudo apt-get install -y curl xz-utils dpkg-dev coreutils p7zip-full
           set -euo pipefail
 
           : "${GITHUB_REF_NAME:=dev}"
@@ -47,11 +43,7 @@ jobs:
           description=🧅 Bypass internet restrictions via Tor + SNI Proxy
           updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
           EOF
-
-      - name: Download & extract Termux packages
-        shell: bash
-        run: |
-          set -euo pipefail
+          
           shopt -s nullglob
 
           REPOS=(termux-unstable termux-main)
@@ -206,12 +198,21 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Pack Tor4SNI.zip
+      - name: Final steps
         shell: bash
         run: |
           set -euo pipefail
-          zip -r -9 Tor4SNI.zip module
-
+          7z a -tzip -mx=9 zapret-Magisk.zip ./module/*
+          echo '{
+            "version": "${{ env.version }}",
+            "versionCode": "${{ env.versionCode }}",
+            "zipUrl": "https://github.com/${{ github.repository }}/releases/download/${{ env.version }}/Tor4SNI.zip",
+            "changelog": "https://raw.githubusercontent.com/${{ github.repository }}/main/CHANGELOG.md"
+          }' > update.json
+          git add update.json
+          git commit -m "Release ${{ env.version }}"
+          git push origin HEAD:main --force || echo "No changes to commit"
+          
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
