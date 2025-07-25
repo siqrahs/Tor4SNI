@@ -13,8 +13,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      REPO: termux-unstable   # поменяйте на termux-main, если нужно
 
     steps:
       - name: Checkout
@@ -23,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y curl xz-utils p7zip-full dpkg-dev coreutils zip
+          sudo apt-get install -y curl xz-utils dpkg-dev coreutils zip
 
       - name: Prepare env & module skeleton
         shell: bash
@@ -33,6 +31,7 @@ jobs:
           : "${GITHUB_REF_NAME:=dev}"
           version="${GITHUB_REF_NAME}"
           version_code="$(echo "${version}" | sed 's/[^0-9]//g')"
+          [[ -z "${version_code}" ]] && version_code=0
 
           echo "version=${version}" >> "$GITHUB_ENV"
           echo "versionCode=${version_code}" >> "$GITHUB_ENV"
@@ -50,15 +49,14 @@ jobs:
           updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
           EOF
 
-      - name: Download & extract Termux packages
+      - name: Download & extract Termux packages (fallback: termux-unstable → termux-main)
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
 
-          BASE_URL="https://packages.termux.dev/apt/${REPO}/pool/main"
+          REPOS=(termux-unstable termux-main)
 
-          # Пакеты и их подкаталоги в pool/
           declare -A SUBPATH=(
             [libevent]="libe/libevent"
             [liblzma]="libl/liblzma"
@@ -75,27 +73,43 @@ jobs:
           tmpdir="$(mktemp -d)"
           echo "TMPDIR=${tmpdir}"
 
-          for arch in "${ARCHES[@]}"; do
-            echo "::group::Process ${arch}"
-            mkdir -p "module/${arch}/pluggable_transports"
-            for pkg in "${PACKAGES[@]}"; do
+          find_latest_deb() {
+            local pkg="$1" arch="$2"
+            local repo base sub page deb_file
+            for repo in "${REPOS[@]}"; do
+              base="https://packages.termux.dev/apt/${repo}/pool/main"
               sub="${SUBPATH[$pkg]}"
-              page="${BASE_URL}/${sub}/"
-
-              echo "Search ${pkg} for ${arch} at ${page}"
-
+              page="${base}/${sub}/"
               deb_file=$(curl -sL "${page}" \
                 | grep -oE "${pkg}_[0-9][^\"']*_${arch}\.deb" \
                 | sort -V \
                 | tail -n1 || true)
+              if [[ -n "${deb_file}" ]]; then
+                printf '%s|%s|%s\n' "$repo" "$page" "$deb_file"
+                return 0
+              fi
+            done
+            return 1
+          }
 
-              if [[ -z "${deb_file}" ]]; then
-                echo "!! Not found ${pkg} for ${arch} in ${page}"
+          for arch in "${ARCHES[@]}"; do
+            echo "::group::Process ${arch}"
+            mkdir -p "module/${arch}/pluggable_transports"
+
+            for pkg in "${PACKAGES[@]}"; do
+              echo "Search ${pkg} for ${arch}"
+              if ! res=$(find_latest_deb "${pkg}" "${arch}"); then
+                echo "!! Not found ${pkg} for ${arch} in any repo (${REPOS[*]})"
                 exit 1
               fi
 
+              repo="${res%%|*}"
+              rest="${res#*|}"
+              page="${rest%%|*}"
+              deb_file="${rest##*|}"
               url="${page}${deb_file}"
-              echo "Downloading: ${url}"
+
+              echo "Downloading from ${repo}: ${url}"
               curl -sL -o "${tmpdir}/${deb_file}" "${url}"
 
               workdir="${tmpdir}/${arch}/${pkg}"
@@ -106,13 +120,13 @@ jobs:
               lib_dir="${workdir}/data/data/com.termux/files/usr/lib"
 
               if [[ "${pkg}" == "lyrebird" ]]; then
-                # lyrebird (включает obfs4proxy) -> в pluggable_transports
                 [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "module/${arch}/pluggable_transports/"
               else
                 [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "module/${arch}/"
                 [[ -d "${lib_dir}" ]] && cp -aL "${lib_dir}/." "module/${arch}/"
               fi
             done
+
             echo "::endgroup::"
           done
 
