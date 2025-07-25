@@ -1,104 +1,133 @@
-name: Build Magisk Module
+name: Build Tor4SNI
+
+run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || null }}
 
 on:
-  workflow_dispatch:
   push:
     tags:
-      - '[0-9]+*'
-
-env:
-  # Зеркало с открытым листингом файлов
-  TERMUX_POOL: https://grimler.se/termux-packages-24/pool/main
-  # Пакеты, которые нужны
-  PKGS: "tor libevent liblzma openssl resolv-conf zlib lyrebird"
-  # Архитектуры Termux
-  ARCHS: "aarch64 arm i686 x86_64"
+      - '**'
+    branches:
+      - main
+  workflow_dispatch: {}
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            p7zip-full xz-utils curl dpkg
+          sudo apt-get install -y curl xz-utils p7zip-full dpkg-dev coreutils
 
-      - name: Build Magisk ZIP
+      - name: Prepare env & module skeleton
         shell: bash
         run: |
           set -euo pipefail
 
-          MIRROR="$TERMUX_POOL"
-          PKGS=($PKGS)
-          ARCHS=($ARCHS)
+          version="${GITHUB_REF_NAME}"
+          version_code="$(echo "${version}" | sed 's/[^0-9]//g')"
 
-          # Подготовим структуру модуля
+          echo "version=${version}" >> $GITHUB_ENV
+          echo "versionCode=${version_code}" >> $GITHUB_ENV
+
           mkdir -p module/arch/{arm,arm64,i686,x86_64}
-          cat > module/module.prop <<'EOF'
+          mkdir -p module/aarch64 module/arm module/i686 module/x86_64
+
+          cat > module/module.prop <<EOF
           id=Tor4SNI
           name=Tor4SNI
-          version=1.0
-          versionCode=1
+          version=${version}
+          versionCode=${version_code}
+          author=sevcator, www.torproject.org, ameshkov
+          description=🧅 Bypass internet restrictions via Tor + SNI Proxy
+          updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
           EOF
 
-          # Функция получения последней версии пакета по листингу зеркала
-          latest_ver() {
-            local pkg="$1"
-            curl -fsSL "$MIRROR/${pkg:0:1}/$pkg/" \
-              | grep -oE "${pkg}_[0-9][^_]*" \
-              | cut -d'_' -f2 \
-              | sort -Vr \
-              | head -1
-          }
+      - name: Download & extract Termux packages
+        shell: bash
+        env:
+          REPO: termux-unstable
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
 
-          # Соберём версии
-          declare -A VER
-          for p in "${PKGS[@]}"; do
-            v="$(latest_ver "$p" || true)"
-            if [[ -z "${v:-}" ]]; then
-              echo "::error ::Couldn't detect version for $p"
-              exit 1
-            fi
-            VER["$p"]="$v"
-          done
+          BASE_URL="https://packages.termux.dev/apt/${REPO}/pool/main"
 
-          # Маппинг архитектур Termux -> каталогов модуля
-          declare -A ARCHMAP=(
-            [aarch64]=arm64
-            [arm]=arm
-            [i686]=i686
-            [x86_64]=x86_64
+          # Соответствия пакетов и их подпапок в pool/
+          declare -A SUBPATH=(
+            [libevent]="libe/libevent"
+            [liblzma]="libl/liblzma"
+            [openssl]="o/openssl"
+            [resolv-conf]="r/resolv-conf"
+            [zlib]="z/zlib"
+            [lyrebird]="l/lyrebird"
+            [tor]="t/tor"
           )
 
+          ARCHES=(aarch64 arm i686 x86_64)
+          PACKAGES=(libevent liblzma openssl resolv-conf zlib lyrebird tor)
+
           tmpdir="$(mktemp -d)"
-          trap 'rm -rf "$tmpdir"' EXIT
+          echo "TMP: $tmpdir"
 
-          for arch in "${ARCHS[@]}"; do
-            out="module/arch/${ARCHMAP[$arch]}"
-            mkdir -p "$out"
+          for arch in "${ARCHES[@]}"; do
+            echo "::group::Process arch ${arch}"
+            mkdir -p "module/${arch}/pluggable_transports"
+            for pkg in "${PACKAGES[@]}"; do
+              sub="${SUBPATH[$pkg]}"
+              page="${BASE_URL}/${sub}/"
 
-            for pkg in "${PKGS[@]}"; do
-              ver="${VER[$pkg]}"
-              url="$MIRROR/${pkg:0:1}/$pkg/${pkg}_${ver}_${arch}.deb"
-              echo ">> $url"
-              curl -fL -o "$tmpdir/$pkg.deb" "$url"
-              dpkg-deb -x "$tmpdir/$pkg.deb" "$tmpdir/unpack"
-              # бинарники
-              cp -a "$tmpdir/unpack/data/data/com.termux/files/usr/bin/"* "$out/" 2>/dev/null || true
-              # .so
-              cp -a "$tmpdir/unpack/data/data/com.termux/files/usr/lib/"*.so* "$out/" 2>/dev/null || true
-              rm -rf "$tmpdir/unpack"/*
+              echo "Looking for latest ${pkg} for ${arch} at ${page}"
+
+              # Находим последнюю версию .deb для данной архитектуры
+              deb_file=$(curl -sL "${page}" \
+                | grep -oE "${pkg}_[0-9][^\"']*_${arch}\.deb" \
+                | sort -V \
+                | tail -n1 || true)
+
+              if [[ -z "${deb_file}" ]]; then
+                echo "!! Не найден пакет ${pkg} для ${arch} в ${page}"
+                exit 1
+              fi
+
+              url="${page}${deb_file}"
+              echo "Downloading: ${url}"
+              curl -L -o "${tmpdir}/${deb_file}" "${url}"
+
+              workdir="${tmpdir}/${arch}/${pkg}"
+              mkdir -p "${workdir}"
+              dpkg-deb -x "${tmpdir}/${deb_file}" "${workdir}"
+
+              bin_dir="${workdir}/data/data/com.termux/files/usr/bin"
+              lib_dir="${workdir}/data/data/com.termux/files/usr/lib"
+
+              if [[ "${pkg}" == "lyrebird" ]]; then
+                # lyrebird -> в pluggable_transports
+                if [[ -d "${bin_dir}" ]]; then
+                  cp -a "${bin_dir}/." "module/${arch}/pluggable_transports/"
+                fi
+              else
+                # Остальные -> прямо в module/${arch}
+                [[ -d "${bin_dir}" ]] && cp -a "${bin_dir}/." "module/${arch}/"
+                [[ -d "${lib_dir}" ]] && cp -a "${lib_dir}/." "module/${arch}/"
+              fi
             done
+            echo "::endgroup::"
           done
 
-          # Упаковываем
-          (cd module && 7z a ../Tor4SNI-Magisk.zip .)
+      - name: Pack Tor4SNI.zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          7z a -tzip Tor4SNI.zip ./module/*
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: magisk-module-zip
-          path: Tor4SNI-Magisk.zip
+          name: Tor4SNI-${{ env.version }}
+          path: Tor4SNI.zip
+          if-no-files-found: error
