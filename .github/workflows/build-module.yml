@@ -37,14 +37,16 @@ jobs:
         run: |
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
+
           declare -A pkg_paths=(
             [libevent]=libe/libevent
             [liblzma]=libl/liblzma
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
-            [lybebird]=l/lybebird
+            [lyrebird]=l/lyrebird
           )
+
           for pkg in "${!pkg_paths[@]}"; do
             path=${pkg_paths[$pkg]}
             version=$(curl -sL "${TERMUX_INDEX}/${path}/" | grep -oP "${pkg}_[^_]+" | head -1 | cut -d'_' -f2 || true)
@@ -64,7 +66,7 @@ jobs:
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
-            [lybebird]=l/lybebird
+            [lyrebird]=l/lyrebird
           )
           for arch in aarch64 arm i686 x86_64; do
             echo "Downloading tor_${TOR_VERSION}_${arch}.deb"
@@ -92,12 +94,13 @@ jobs:
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
-            [lybebird]=l/lybebird
+            [lyrebird]=l/lyrebird
           )
+
           for arch in aarch64 arm i686 x86_64; do
             target_arch=${arch/aarch64/arm64}
             out="module/arch/$target_arch"
-            mkdir -p "$out" "$out/pluggable_transports"
+            mkdir -p "$out/pluggable_transports"
 
             echo "Extracting tor_${TOR_VERSION}_${arch}.deb"
             dpkg-deb -x "debs/tor_${TOR_VERSION}_${arch}.deb" tmp/
@@ -114,7 +117,7 @@ jobs:
               deb="debs/${pkg}_${version}_${arch}.deb"
               echo "Extracting $deb"
               dpkg-deb -x "$deb" tmp/
-              if [[ "$pkg" == "lybebird" ]]; then
+              if [[ "$pkg" == "lyrebird" ]]; then
                 cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/pluggable_transports/" 2>/dev/null || true
               else
                 cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/" 2>/dev/null || true
