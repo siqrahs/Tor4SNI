@@ -35,7 +35,10 @@ jobs:
 
       - name: Fetch package versions
         run: |
-          TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
+          TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
+            | grep -oP 'tor_[^_]+' \
+            | head -1 \
+            | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
           declare -A pkg_paths=(
@@ -45,13 +48,18 @@ jobs:
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
             [lyrebird]=l/lyrebird
+            [obfs4proxy]=o/obfs4proxy
           )
 
           for pkg in "${!pkg_paths[@]}"; do
             path=${pkg_paths[$pkg]}
-            version=$(curl -sL "${TERMUX_INDEX}/${path}/" | grep -oP "${pkg}_[^_]+" | head -1 | cut -d'_' -f2 || true)
+            version=$(curl -sL "${TERMUX_INDEX}/${path}/" \
+              | grep -oP "${pkg}_[^_]+" \
+              | head -1 \
+              | cut -d'_' -f2 || true)
             if [[ -n "$version" ]]; then
-              echo "$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION=$version" >> $GITHUB_ENV
+              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
+              echo "$varname=$version" >> $GITHUB_ENV
             else
               echo "::warning::Version not found for $pkg"
             fi
@@ -67,14 +75,16 @@ jobs:
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
             [lyrebird]=l/lyrebird
+            [obfs4proxy]=o/obfs4proxy
           )
+
           for arch in aarch64 arm i686 x86_64; do
             echo "Downloading tor_${TOR_VERSION}_${arch}.deb"
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
-              -o debs/tor_${TOR_VERSION}_${arch}.deb
+              -o "debs/tor_${TOR_VERSION}_${arch}.deb"
 
             for pkg in "${!pkg_paths[@]}"; do
-              varname="$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION"
+              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               version="${!varname}"
               if [[ -z "$version" ]]; then
                 echo "Skipping $pkg for $arch — version not found"
@@ -95,6 +105,7 @@ jobs:
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
             [lyrebird]=l/lyrebird
+            [obfs4proxy]=o/obfs4proxy
           )
 
           for arch in aarch64 arm i686 x86_64; do
@@ -102,27 +113,32 @@ jobs:
             out="module/arch/$target_arch"
             mkdir -p "$out/pluggable_transports"
 
-            echo "Extracting tor_${TOR_VERSION}_${arch}.deb"
+            # Tor core
             dpkg-deb -x "debs/tor_${TOR_VERSION}_${arch}.deb" tmp/
             cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/" 2>/dev/null || true
             rm -rf tmp
 
+            # Each support package
             for pkg in "${!pkg_paths[@]}"; do
-              varname="$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION"
+              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
               version="${!varname}"
-              if [[ -z "$version" ]]; then
-                echo "Skipping $pkg for $arch — version not found"
-                continue
-              fi
+              [[ -z "$version" ]] && { echo "Skipping $pkg"; continue; }
+
               deb="debs/${pkg}_${version}_${arch}.deb"
-              echo "Extracting $deb"
               dpkg-deb -x "$deb" tmp/
-              if [[ "$pkg" == "lyrebird" ]]; then
-                cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/pluggable_transports/" 2>/dev/null || true
+
+              if [[ "$pkg" == "lyrebird" || "$pkg" == "obfs4proxy" ]]; then
+                # Termux path
+                cp -a tmp/data/data/com.termux/files/usr/bin/* \
+                  "$out/pluggable_transports/" 2>/dev/null || true
+                # Debian path
+                cp -a tmp/usr/bin/* \
+                  "$out/pluggable_transports/" 2>/dev/null || true
               else
                 cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/" 2>/dev/null || true
-                cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/" 2>/dev/null || true
+                cp -a tmp/data/data/com.termux/files/usr/bin/*    "$out/" 2>/dev/null || true
               fi
+
               rm -rf tmp
             done
           done
