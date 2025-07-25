@@ -7,8 +7,12 @@ on:
       - '[0-9]+*'
 
 env:
-  # Use a mirror that exposes directory listings.
+  # Зеркало с открытым листингом файлов
   TERMUX_POOL: https://grimler.se/termux-packages-24/pool/main
+  # Пакеты, которые нужны
+  PKGS: "tor libevent liblzma openssl resolv-conf zlib lyrebird"
+  # Архитектуры Termux
+  ARCHS: "aarch64 arm i686 x86_64"
 
 jobs:
   build:
@@ -19,102 +23,80 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt update
-          sudo apt install -y p7zip-full binutils xz-utils curl dpkg-core
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            p7zip-full xz-utils curl dpkg
 
-      - name: Prepare module layout
+      - name: Build Magisk ZIP
+        shell: bash
         run: |
+          set -euo pipefail
+
+          MIRROR="$TERMUX_POOL"
+          PKGS=($PKGS)
+          ARCHS=($ARCHS)
+
+          # Подготовим структуру модуля
           mkdir -p module/arch/{arm,arm64,i686,x86_64}
-          cat > module/module.prop <<EOF
+          cat > module/module.prop <<'EOF'
           id=Tor4SNI
           name=Tor4SNI
           version=1.0
           versionCode=1
           EOF
 
-      - name: Fetch package versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          pkgs=(tor libevent liblzma openssl resolv-conf zlib lyrebird)
-
-          get_latest_ver() {
+          # Функция получения последней версии пакета по листингу зеркала
+          latest_ver() {
             local pkg="$1"
-            # Grab all "${pkg}_<version>_*.deb", sort by version, take newest.
-            curl -fsSL "$TERMUX_POOL/${pkg:0:1}/$pkg/" \
+            curl -fsSL "$MIRROR/${pkg:0:1}/$pkg/" \
               | grep -oE "${pkg}_[0-9][^_]*" \
               | cut -d'_' -f2 \
-              | sort -Vr | head -1
+              | sort -Vr \
+              | head -1
           }
 
-          for pkg in "${pkgs[@]}"; do
-            ver="$(get_latest_ver "$pkg")"
-            if [[ -z "$ver" ]]; then
-              echo "::error ::Couldn't detect version for $pkg"
+          # Соберём версии
+          declare -A VER
+          for p in "${PKGS[@]}"; do
+            v="$(latest_ver "$p" || true)"
+            if [[ -z "${v:-}" ]]; then
+              echo "::error ::Couldn't detect version for $p"
               exit 1
             fi
-            # Export to GITHUB_ENV using UPPERCASE var names.
-            varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-            echo "$varname=$ver" >> "$GITHUB_ENV"
+            VER["$p"]="$v"
           done
 
-      - name: Download .deb packages
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p debs
-          archs=(aarch64 arm i686 x86_64)
-          pkgs=(tor libevent liblzma openssl resolv-conf zlib lyrebird)
-
-          for arch in "${archs[@]}"; do
-            for pkg in "${pkgs[@]}"; do
-              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              ver="${!varname}"
-              url="$TERMUX_POOL/${pkg:0:1}/$pkg/${pkg}_${ver}_${arch}.deb"
-              out="debs/${pkg}_${ver}_${arch}.deb"
-              echo "Downloading $url"
-              curl -fL --retry 3 --retry-delay 2 -o "$out" "$url"
-            done
-          done
-
-      - name: Extract into module
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          declare -A archmap=(
+          # Маппинг архитектур Termux -> каталогов модуля
+          declare -A ARCHMAP=(
             [aarch64]=arm64
             [arm]=arm
             [i686]=i686
             [x86_64]=x86_64
           )
 
-          archs=(aarch64 arm i686 x86_64)
-          pkgs=(libevent liblzma openssl resolv-conf zlib lyrebird)
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
 
-          for arch in "${archs[@]}"; do
-            out="module/arch/${archmap[$arch]}"
+          for arch in "${ARCHS[@]}"; do
+            out="module/arch/${ARCHMAP[$arch]}"
             mkdir -p "$out"
 
-            # tor
-            dpkg-deb -x "debs/tor_${TOR_VERSION}_${arch}.deb" tmp
-            cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/" 2>/dev/null || true
-            rm -rf tmp
-
-            # libs + lyrebird
-            for pkg in "${pkgs[@]}"; do
-              varname=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              dpkg-deb -x "debs/${pkg}_${!varname}_${arch}.deb" tmp
-              cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/" 2>/dev/null || true
-              cp -a tmp/data/data/com.termux/files/usr/bin/*    "$out/" 2>/dev/null || true
-              rm -rf tmp
+            for pkg in "${PKGS[@]}"; do
+              ver="${VER[$pkg]}"
+              url="$MIRROR/${pkg:0:1}/$pkg/${pkg}_${ver}_${arch}.deb"
+              echo ">> $url"
+              curl -fL -o "$tmpdir/$pkg.deb" "$url"
+              dpkg-deb -x "$tmpdir/$pkg.deb" "$tmpdir/unpack"
+              # бинарники
+              cp -a "$tmpdir/unpack/data/data/com.termux/files/usr/bin/"* "$out/" 2>/dev/null || true
+              # .so
+              cp -a "$tmpdir/unpack/data/data/com.termux/files/usr/lib/"*.so* "$out/" 2>/dev/null || true
+              rm -rf "$tmpdir/unpack"/*
             done
           done
 
-      - name: Package Magisk ZIP
-        run: |
-          rm -f Tor4SNI-Magisk.zip
-          7z a Tor4SNI-Magisk.zip module/*
+          # Упаковываем
+          (cd module && 7z a ../Tor4SNI-Magisk.zip .)
 
       - uses: actions/upload-artifact@v4
         with:
