@@ -202,7 +202,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          7z a -tzip -mx=9 zapret-Magisk.zip ./module/*
+          7z a -tzip -mx=9 Tor4SNI.zip ./module/*
           echo '{
             "version": "${{ env.version }}",
             "versionCode": "${{ env.versionCode }}",
