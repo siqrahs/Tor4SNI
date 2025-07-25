@@ -209,6 +209,8 @@ jobs:
             "zipUrl": "https://github.com/${{ github.repository }}/releases/download/${{ env.version }}/Tor4SNI.zip",
             "changelog": "https://raw.githubusercontent.com/${{ github.repository }}/main/CHANGELOG.md"
           }' > update.json
+          git config --global user.name "github-actions"
+          git config --global user.email "github-actions@github.com"
           git add update.json
           git commit -m "Release ${{ env.version }}"
           git push origin HEAD:main --force || echo "No changes to commit"
