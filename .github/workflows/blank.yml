@@ -1,0 +1,200 @@
+name: Build Tor4SNI
+
+run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || '10' }}
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - '[0-9]+*'
+      
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl xz-utils dpkg-dev coreutils p7zip-full
+          set -euo pipefail
+
+          : "${GITHUB_REF_NAME:=dev}"
+          version="${GITHUB_REF_NAME}"
+          version_code="$(echo "${version}" | sed 's/[^0-9]//g')"
+          [[ -z "${version_code}" ]] && version_code=0
+
+          echo "version=${version}" >> "$GITHUB_ENV"
+          echo "versionCode=${version_code}" >> "$GITHUB_ENV"
+
+          mkdir -p module/arch/{aarch64,arm,i686,x86_64}
+          mkdir -p module/work/data
+
+          cat > module/module.prop <<EOF
+          id=Tor4SNI
+          name=Tor4SNI
+          version=${version}
+          versionCode=${version_code}
+          author=sevcator, www.torproject.org, ameshkov
+          description=🧅 Use Tor and SNI Proxy with one module
+          updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
+          EOF
+          
+          shopt -s nullglob
+
+          REPOS=(termux-unstable termux-main)
+
+          declare -A SUBPATH=(
+            [libevent]="libe/libevent"
+            [liblzma]="libl/liblzma"
+            [openssl]="o/openssl"
+            [resolv-conf]="r/resolv-conf"
+            [zlib]="z/zlib"
+            [lyrebird]="l/lyrebird"
+            [tor]="t/tor"
+          )
+
+          ARCHES=(aarch64 arm i686 x86_64)
+          PACKAGES_CORE=(libevent liblzma openssl resolv-conf zlib tor)
+
+          tmpdir="$(mktemp -d)"
+          WORK_DATA_DIR="module/work/data"
+
+          find_latest_deb() {
+            local pkg="$1" arch="$2"
+            local repo base sub page deb_file
+            for repo in "${REPOS[@]}"; do
+              base="https://packages.termux.dev/apt/${repo}/pool/main"
+              sub="${SUBPATH[$pkg]}"
+              page="${base}/${sub}/"
+              deb_file=$(curl -fsSL "${page}" | grep -oE "${pkg}_[0-9][^\"']*_${arch}\.deb" | sort -V | tail -n1 || true)
+              if [[ -z "${deb_file}" ]]; then
+                deb_file=$(curl -fsSL "${page}" | grep -oE "${pkg}_[0-9][^\"']*_all\.deb" | sort -V | tail -n1 || true)
+              fi
+              if [[ -n "${deb_file}" ]]; then
+                printf '%s|%s|%s\n' "$repo" "$page" "$deb_file"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          validate_deb() {
+            dpkg-deb -I "$1" >/dev/null 2>&1
+          }
+
+          copy_filtered() {
+            local bin_dir="$1"
+            local lib_dir="$2"
+            local dest_bin="$3"
+            local dest_lib="$4"
+            if [[ -d "${bin_dir}" ]]; then
+              for f in "${bin_dir}"/tor*; do
+                [[ -f "$f" ]] && cp -aL "$f" "${dest_bin}/"
+              done
+            fi
+            if [[ -d "${lib_dir}" ]]; then
+              while IFS= read -r -d '' f; do
+                cp -aL "$f" "${dest_lib}/"
+              done < <(find "${lib_dir}" -type f -name "*.so*" -print0)
+            fi
+          }
+
+          fix_obfs4_symlink() {
+            local dir="$1"
+            if [[ -L "${dir}/obfs4proxy" ]] && [[ ! -e "${dir}/obfs4proxy" ]] && [[ -f "${dir}/lyrebird" ]]; then
+              rm -f "${dir}/obfs4proxy"
+              cp -a "${dir}/lyrebird" "${dir}/obfs4proxy"
+              chmod +x "${dir}/obfs4proxy" || true
+            fi
+          }
+
+          fetch_and_extract() {
+            local pkg="$1" arch="$2" dest_bin="$3" dest_lib="$4" mode="$5"
+            if ! res=$(find_latest_deb "${pkg}" "${arch}"); then
+              return 1
+            fi
+            local repo="${res%%|*}"
+            local rest="${res#*|}"
+            local page="${rest%%|*}"
+            local deb_file="${rest##*|}"
+            local url="${page}${deb_file}"
+            curl -fsSL -o "${tmpdir}/${deb_file}" "${url}"
+            if ! validate_deb "${tmpdir}/${deb_file}"; then
+              return 1
+            fi
+            local workdir="${tmpdir}/${arch}/${pkg}"
+            mkdir -p "${workdir}"
+            dpkg-deb -x "${tmpdir}/${deb_file}" "${workdir}"
+            local bin_dir="${workdir}/data/data/com.termux/files/usr/bin"
+            local lib_dir="${workdir}/data/data/com.termux/files/usr/lib"
+            local share_dir="${workdir}/data/data/com.termux/files/usr/share/tor"
+            case "${mode}" in
+              lyrebird)
+                [[ -d "${bin_dir}" ]] && cp -a "${bin_dir}/." "${dest_bin}/"
+                fix_obfs4_symlink "${dest_bin}"
+                for f in obfs4proxy lyrebird; do
+                  if [[ -e "${dest_bin}/${f}" ]]; then
+                    chmod +x "${dest_bin}/${f}" || true
+                  fi
+                done
+                ;;
+              default)
+                copy_filtered "${bin_dir}" "${lib_dir}" "${dest_bin}" "${dest_lib}"
+                if [[ "${pkg}" == "tor" && "${arch}" == "arm" && -d "${share_dir}" ]]; then
+                  cp -a "${share_dir}/." "${WORK_DATA_DIR}/"
+                fi
+                ;;
+            esac
+          }
+
+          for arch in "${ARCHES[@]}"; do
+            DEST="module/arch/${arch}"
+            mkdir -p "${DEST}/pluggable_transports"
+            for pkg in "${PACKAGES_CORE[@]}"; do
+              fetch_and_extract "${pkg}" "${arch}" "${DEST}" "${DEST}" "default"
+            done
+            fetch_and_extract "lyrebird" "${arch}" "${DEST}/pluggable_transports" "${DEST}" "lyrebird"
+            if [[ ! -e "${DEST}/pluggable_transports/obfs4proxy" ]]; then
+              exit 1
+            fi
+          done
+
+      - name: Final steps
+        shell: bash
+        run: |
+          set -euo pipefail
+          7z a -tzip -mx=9 Tor4SNI.zip ./module/*
+          cat > update.json <<JSON
+          {
+            "version": "${{ env.version }}",
+            "versionCode": "${{ env.versionCode }}",
+            "zipUrl": "https://github.com/${{ github.repository }}/releases/download/${{ env.version }}/Tor4SNI.zip",
+            "changelog": "https://raw.githubusercontent.com/${{ github.repository }}/main/CHANGELOG.md"
+          }
+          JSON
+          git config --global user.name "github-actions"
+          git config --global user.email "github-actions@github.com"
+          git add update.json
+          git commit -m "Release ${{ env.version }}" || true
+          git push origin HEAD:main --force || true
+          
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tor4SNI-${{ env.version }}
+          path: Tor4SNI.zip
+          if-no-files-found: error
+
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          fail_on_unmatched_files: true
+          draft: false
+          files: |
+            Tor4SNI.zip
