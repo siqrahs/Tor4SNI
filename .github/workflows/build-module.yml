@@ -1,6 +1,6 @@
 name: Build Tor4SNI
 
-run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || null }}
+run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || 'CI build' }}
 
 on:
   push:
@@ -13,6 +13,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      REPO: termux-unstable   # поменяйте на termux-main, если нужно
 
     steps:
       - name: Checkout
@@ -21,18 +23,19 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y curl xz-utils p7zip-full dpkg-dev coreutils
+          sudo apt-get install -y curl xz-utils p7zip-full dpkg-dev coreutils zip
 
       - name: Prepare env & module skeleton
         shell: bash
         run: |
           set -euo pipefail
 
+          : "${GITHUB_REF_NAME:=dev}"
           version="${GITHUB_REF_NAME}"
           version_code="$(echo "${version}" | sed 's/[^0-9]//g')"
 
-          echo "version=${version}" >> $GITHUB_ENV
-          echo "versionCode=${version_code}" >> $GITHUB_ENV
+          echo "version=${version}" >> "$GITHUB_ENV"
+          echo "versionCode=${version_code}" >> "$GITHUB_ENV"
 
           mkdir -p module/arch/{arm,arm64,i686,x86_64}
           mkdir -p module/aarch64 module/arm module/i686 module/x86_64
@@ -49,15 +52,13 @@ jobs:
 
       - name: Download & extract Termux packages
         shell: bash
-        env:
-          REPO: termux-main
         run: |
           set -euo pipefail
           shopt -s nullglob
 
           BASE_URL="https://packages.termux.dev/apt/${REPO}/pool/main"
 
-          # Соответствия пакетов и их подпапок в pool/
+          # Пакеты и их подкаталоги в pool/
           declare -A SUBPATH=(
             [libevent]="libe/libevent"
             [liblzma]="libl/liblzma"
@@ -72,31 +73,30 @@ jobs:
           PACKAGES=(libevent liblzma openssl resolv-conf zlib lyrebird tor)
 
           tmpdir="$(mktemp -d)"
-          echo "TMP: $tmpdir"
+          echo "TMPDIR=${tmpdir}"
 
           for arch in "${ARCHES[@]}"; do
-            echo "::group::Process arch ${arch}"
+            echo "::group::Process ${arch}"
             mkdir -p "module/${arch}/pluggable_transports"
             for pkg in "${PACKAGES[@]}"; do
               sub="${SUBPATH[$pkg]}"
               page="${BASE_URL}/${sub}/"
 
-              echo "Looking for latest ${pkg} for ${arch} at ${page}"
+              echo "Search ${pkg} for ${arch} at ${page}"
 
-              # Находим последнюю версию .deb для данной архитектуры
               deb_file=$(curl -sL "${page}" \
                 | grep -oE "${pkg}_[0-9][^\"']*_${arch}\.deb" \
                 | sort -V \
                 | tail -n1 || true)
 
               if [[ -z "${deb_file}" ]]; then
-                echo "!! Не найден пакет ${pkg} для ${arch} в ${page}"
+                echo "!! Not found ${pkg} for ${arch} in ${page}"
                 exit 1
               fi
 
               url="${page}${deb_file}"
               echo "Downloading: ${url}"
-              curl -L -o "${tmpdir}/${deb_file}" "${url}"
+              curl -sL -o "${tmpdir}/${deb_file}" "${url}"
 
               workdir="${tmpdir}/${arch}/${pkg}"
               mkdir -p "${workdir}"
@@ -106,24 +106,27 @@ jobs:
               lib_dir="${workdir}/data/data/com.termux/files/usr/lib"
 
               if [[ "${pkg}" == "lyrebird" ]]; then
-                # lyrebird -> в pluggable_transports
-                if [[ -d "${bin_dir}" ]]; then
-                  cp -a "${bin_dir}/." "module/${arch}/pluggable_transports/"
-                fi
+                # lyrebird (включает obfs4proxy) -> в pluggable_transports
+                [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "module/${arch}/pluggable_transports/"
               else
-                # Остальные -> прямо в module/${arch}
-                [[ -d "${bin_dir}" ]] && cp -a "${bin_dir}/." "module/${arch}/"
-                [[ -d "${lib_dir}" ]] && cp -a "${lib_dir}/." "module/${arch}/"
+                [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "module/${arch}/"
+                [[ -d "${lib_dir}" ]] && cp -aL "${lib_dir}/." "module/${arch}/"
               fi
             done
             echo "::endgroup::"
           done
 
+      - name: Clean broken symlinks
+        shell: bash
+        run: |
+          set -euo pipefail
+          find module -xtype l -print -delete || true
+
       - name: Pack Tor4SNI.zip
         shell: bash
         run: |
           set -euo pipefail
-          7z a -tzip Tor4SNI.zip ./module/*
+          zip -r -9 Tor4SNI.zip module
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
