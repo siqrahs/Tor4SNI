@@ -41,7 +41,7 @@ jobs:
           version=${version}
           versionCode=${version_code}
           author=sevcator, www.torproject.org, ameshkov
-          description=🧅 Bypass internet restrictions via Tor + SNI Proxy
+          description=🧅 Use Tor and SNI Proxy with one module
           updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
           EOF
           
