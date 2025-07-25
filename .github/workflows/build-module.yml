@@ -97,11 +97,11 @@ jobs:
           for arch in aarch64 arm i686 x86_64; do
             target_arch=${arch/aarch64/arm64}
             out="module/arch/$target_arch"
-            mkdir -p "$out/lib" "$out/bin" "$out/pluggable_transports"
+            mkdir -p "$out" "$out/pluggable_transports"
 
             echo "Extracting tor_${TOR_VERSION}_${arch}.deb"
             dpkg-deb -x "debs/tor_${TOR_VERSION}_${arch}.deb" tmp/
-            cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/bin/" 2>/dev/null || true
+            cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/" 2>/dev/null || true
             rm -rf tmp
 
             for pkg in "${!pkg_paths[@]}"; do
@@ -117,8 +117,8 @@ jobs:
               if [[ "$pkg" == "lybebird" ]]; then
                 cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/pluggable_transports/" 2>/dev/null || true
               else
-                cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/lib/" 2>/dev/null || true
-                cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/bin/" 2>/dev/null || true
+                cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/" 2>/dev/null || true
+                cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/" 2>/dev/null || true
               fi
               rm -rf tmp
             done
