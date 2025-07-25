@@ -5,11 +5,11 @@ mount -o remount,rw /data
 binary_by_architecture() {
   ABI=$(grep_get_prop ro.product.cpu.abi)
   case "$ABI" in
-    arm64-v8a|x86_64|armeabi-v7a|x86)
-      ;;
-    *)
-      abort "! Unsupported Architecture: $ABI"
-      ;;
+    arm64-v8a)    FOLDERARCH="aarch64" ;;
+    x86_64)       FOLDERARCH="x86_64" ;;
+    armeabi-v7a)  FOLDERARCH="arm" ;;
+    x86)          FOLDERARCH="i686" ;;
+    *)            abort "! Unsupported Architecture: $ABI" ;;
   esac
   ui_print "- Device Architecture: $ABI"
 }
@@ -30,8 +30,12 @@ if [ -d "$MODUPDATEPATH" ]; then
   ui_print "- Updating module"
   mkdir -p "$MODUPDATEPATH/config"
   cp -f "$MODPATH/config" "$MODUPDATEPATH/config"
+  mv -f "$MODUPDATEPATH/arch/$FOLDERARCH" "$MODUPDATEPATH/work"
+  rm -rf "$MODUPDATEPATH/arch"
   set_perm_recursive "$MODUPDATEPATH" 0 2000 0755 0755
 else
+  mv -f "$MODPATH/arch/$FOLDERARCH" "$MODPATH/work"
+  rm -rf "$MODPATH/arch"
   set_perm_recursive "$MODPATH" 0 2000 0755 0755
 fi
 ui_print "* sevcator.t.me ! sevcator.github.io *"
