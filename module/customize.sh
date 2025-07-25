@@ -13,7 +13,7 @@ binary_by_architecture() {
   esac
   ui_print "- Device Architecture: $ABI"
 }
-SCRIPT_DIRS="$MODPATH $MODUPDATEPATH $MODPATH/config $MODUPDATEPATH/config"
+SCRIPT_DIRS="$MODPATH $MODUPDATEPATH"
 for DIR in $SCRIPT_DIRS; do
   for FILE in "$DIR"/*.sh; do
     [ -f "$FILE" ] && sed -i 's/\r$//' "$FILE"
@@ -25,16 +25,15 @@ fi
 check_requirements
 binary_by_architecture
 mkdir -p "$MODPATH"
-echo "$WGET_CMD" > "$MODPATH/wgetpath"
 if [ -d "$MODUPDATEPATH" ]; then
   ui_print "- Updating module"
   mkdir -p "$MODUPDATEPATH/config"
-  cp -f "$MODPATH/config" "$MODUPDATEPATH/config"
-  mv -f "$MODUPDATEPATH/arch/$FOLDERARCH" "$MODUPDATEPATH/work"
+  [ -d "$MODPATH/config" ] && cp -rf "$MODPATH/config" "$MODUPDATEPATH/"
+  mv -f "$MODUPDATEPATH/arch/$FOLDERARCH/"* "$MODUPDATEPATH/work/"
   rm -rf "$MODUPDATEPATH/arch"
   set_perm_recursive "$MODUPDATEPATH" 0 2000 0755 0755
 else
-  mv -f "$MODPATH/arch/$FOLDERARCH" "$MODPATH/work"
+  mv -f "$MODPATH/arch/$FOLDERARCH/"* "$MODPATH/work/"
   rm -rf "$MODPATH/arch"
   set_perm_recursive "$MODPATH" 0 2000 0755 0755
 fi
