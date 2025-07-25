@@ -6,14 +6,73 @@ on:
   push:
     tags:
       - '[0-9]+*'
-      
+
 jobs:
+  build-sniproxy:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [amd64, 386, arm, arm64]
+        include:
+          - goarch: amd64
+            arch: x86_64
+          - goarch: 386
+            arch: i686
+          - goarch: arm
+            arch: arm
+            goarm: 7
+          - goarch: arm64
+            arch: aarch64
+    steps:
+      - name: Checkout sniproxy
+        uses: actions/checkout@v4
+        with:
+          repository: ameshkov/sniproxy
+          path: sniproxy
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build sniproxy (${{ matrix.arch }})
+        working-directory: sniproxy
+        env:
+          CGO_ENABLED: 0
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm || '' }}
+        run: |
+          set -euo pipefail
+          OUT="sniproxy-linux-${{ matrix.arch }}"
+          if [ -d "./cmd/sniproxy" ]; then
+            go build -trimpath -ldflags "-s -w" -o "${OUT}" ./cmd/sniproxy
+          else
+            go build -trimpath -ldflags "-s -w" -o "${OUT}"
+          fi
+          chmod +x "${OUT}"
+
+      - name: Upload sniproxy artifact (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: sniproxy-${{ matrix.arch }}
+          path: sniproxy/sniproxy-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
   build:
+    needs: [build-sniproxy]
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Download sniproxy artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sniproxy-*
+          path: sniproxy-artifacts
+          merge-multiple: true
 
       - name: Build
         run: |
@@ -31,6 +90,14 @@ jobs:
 
           mkdir -p module/arch/{aarch64,arm,i686,x86_64}
           mkdir -p module/work/data
+
+          for f in sniproxy-artifacts/*; do
+            base="$(basename "$f")"
+            arch="${base##*-}"
+            dest="module/arch/${arch}/sniproxy"
+            cp -a "$f" "$dest"
+            chmod +x "$dest" || true
+          done
 
           cat > module/module.prop <<EOF
           id=Tor4SNI
