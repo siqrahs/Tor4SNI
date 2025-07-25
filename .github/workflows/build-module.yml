@@ -5,102 +5,36 @@ on:
   push:
     tags:
       - '[0-9]+*'
+
 env:
   TERMUX_INDEX: https://packages.termux.dev/apt/termux-main/pool/main
+
 jobs:
-  build-pluggable-transports:
-    name: Build Pluggable Transports
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        transport:
-          - name: lyrebird
-            repo: tpo/anti-censorship/pluggable-transports/lyrebird
-            path: cmd/lyrebird
-            bin: lyrebird
-          - name: webtunnel-client
-            repo: tpo/anti-censorship/pluggable-transports/webtunnel
-            path: .
-            bin: client
-          - name: conjure
-            repo: tpo/anti-censorship/pluggable-transports/conjure
-            path: client/conjure
-            bin: conjure
-    steps:
-      - name: Clone ${{ matrix.transport.name }} from GitLab
-        env:
-          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
-        run: |
-          git clone https://oauth2:${GITLAB_TOKEN}@gitlab.torproject.org/${{ matrix.transport.repo }}.git ${{ matrix.transport.name }}
-      - name: Set up Go 1.21
-        uses: actions/setup-go@v4
-        with:
-          go-version: '1.21'
-      - name: Build ${{ matrix.transport.name }}
-        run: |
-          cd ${{ matrix.transport.name }}
-          go env -w GO111MODULE=on
-          mkdir -p out
-          go test ./${{ matrix.transport.path }}/...
-          go build -o out/${{ matrix.transport.bin }} ./${{ matrix.transport.path }}
-      - name: Upload to artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.transport.name }}-artifacts
-          path: |
-            ${{ matrix.transport.name }}/out/${{ matrix.transport.bin }}
-            ${{ matrix.transport.name }}
-
-  build-sniproxy:
-    name: Build SNIProxy
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          repository: ameshkov/sniproxy
-          path: sniproxy
-      - name: Set up Go 1.21
-        uses: actions/setup-go@v4
-        with:
-          go-version: '1.21'
-      - name: Build SNIProxy
-        run: |
-          cd sniproxy
-          go env -w GO111MODULE=on
-          go test ./...
-          go build -o sniproxy .
-      - name: Upload to artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: sniproxy-binary
-          path: sniproxy/sniproxy
-
   build-magisk-module:
     name: Build Magisk Module
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
+
       - name: Install prerequisites
         run: |
           sudo apt update
-          sudo apt install -y p7zip-full binutils xz-uti curl dpkg
-      - name: Prepare module layout
+          sudo apt install -y p7zip-full binutils xz-utils curl dpkg
+
+      - name: Prepare Magisk module layout
         run: |
-          mkdir -p module/arch/{arm,arm64,i686,x86_64}/{lib,bin} \
-                   module/system/bin module/post-fs-data.d
+          mkdir -p module/arch/{arm,arm64,i686,x86_64}
           cat > module/module.prop <<EOF
-          id=com.example.tor4sni
-          name=Tor4SNI Magisk Module
+          id=Tor4SNI
+          name=Tor4SNI
           version=1.0
           versionCode=1
           EOF
-      - name: Fetch Termux package versions
+
+      - name: Fetch package versions
         run: |
-          TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
-            | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
+          TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
           declare -A pkg_paths=(
             [libevent]=libe/libevent
@@ -108,35 +42,37 @@ jobs:
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
+            [lybebird]=l/lybebird
           )
           for pkg in "${!pkg_paths[@]}"; do
-            PATH_SEG=${pkg_paths[$pkg]}
-            VER=$(curl -sL "${TERMUX_INDEX}/${PATH_SEG}/" \
-              | grep -oP "${pkg}_[^_]+" | head -1 | cut -d'_' -f2)
-            ENVVAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-            echo "${ENVVAR}=${VER}" >> $GITHUB_ENV
+            path=${pkg_paths[$pkg]}
+            version=$(curl -sL "${TERMUX_INDEX}/${path}/" | grep -oP "${pkg}_[^_]+" | head -1 | cut -d'_' -f2)
+            echo "$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION=$version" >> $GITHUB_ENV
           done
 
       - name: Download .deb packages
         run: |
+          mkdir -p debs
           declare -A pkg_paths=(
             [libevent]=libe/libevent
             [liblzma]=libl/liblzma
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
+            [lybebird]=l/lybebird
           )
-          mkdir -p debs
           for arch in aarch64 arm i686 x86_64; do
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o debs/tor_${TOR_VERSION}_${arch}.deb
             for pkg in "${!pkg_paths[@]}"; do
-              VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${!VAR}_${arch}.deb" \
-                -o debs/${pkg}_${!VAR}_${arch}.deb
+              varname="$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION"
+              version="${!varname}"
+              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${version}_${arch}.deb" \
+                -o "debs/${pkg}_${version}_${arch}.deb"
             done
           done
-      - name: Extract libraries and binaries
+
+      - name: Extract files into module structure
         run: |
           declare -A pkg_paths=(
             [libevent]=libe/libevent
@@ -144,27 +80,36 @@ jobs:
             [openssl]=o/openssl
             [resolv-conf]=r/resolv-conf
             [zlib]=z/zlib
+            [lybebird]=l/lybebird
           )
           for arch in aarch64 arm i686 x86_64; do
-            out=module/arch/${arch/aarch64/arm64}
-            echo "- Extracting for $arch -> $out"
-            mkdir -p "$out/lib" "$out/bin"
+            target_arch=${arch/aarch64/arm64}
+            out="module/arch/$target_arch"
+            mkdir -p "$out/lib" "$out/bin" "$out/pluggable_transports"
+            # tor
+            dpkg-deb -x "debs/tor_${TOR_VERSION}_${arch}.deb" tmp/
+            cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/bin/" 2>/dev/null || true
+            rm -rf tmp
+            # other packages
             for pkg in "${!pkg_paths[@]}"; do
-              VER_VAR=$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION
-              deb=debs/${pkg}_${!VER_VAR}_${arch}.deb
+              varname="$(echo "$pkg" | tr '[:lower:]-' '[:upper:]_')_VERSION"
+              version="${!varname}"
+              deb="debs/${pkg}_${version}_${arch}.deb"
               dpkg-deb -x "$deb" tmp/
-              cp tmp/data/data/com.termux/files/usr/lib/*.so* "$out/lib/" \
-                || echo "- No libs in $deb"
+              if [[ "$pkg" == "lybebird" ]]; then
+                cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/pluggable_transports/" 2>/dev/null || true
+              else
+                cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/lib/" 2>/dev/null || true
+                cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/bin/" 2>/dev/null || true
+              fi
               rm -rf tmp
             done
-            deb=debs/tor_${TOR_VERSION}_${arch}.deb
-            dpkg-deb -x "$deb" tmp/
-            cp tmp/data/data/com.termux/files/usr/bin/* "$out/bin/" \
-              || echo "- No bins in $deb"
-            rm -rf tmp
           done
-      - name: Package Magisk module
-        run: 7z a Tor4SNI-Magisk.zip module/*
+
+      - name: Package Magisk ZIP
+        run: |
+          7z a Tor4SNI-Magisk.zip module/*
+
       - name: Upload Magisk ZIP
         uses: actions/upload-artifact@v4
         with:
