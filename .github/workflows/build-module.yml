@@ -14,103 +14,81 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Install dependencies
-      run: sudo apt update && sudo apt install -y p7zip-full binutils xz-utils curl dpkg gzip
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y p7zip-full binutils xz-utils curl dpkg
 
-    - name: Prepare module layout
-      run: |
-        mkdir -p module/arch/{arm,arm64,i686,x86_64}
-        cat > module/module.prop <<EOF
-        id=Tor4SNI
-        name=Tor4SNI
-        version=1.0
-        versionCode=1
-        EOF
+      - name: Prepare module layout
+        run: |
+          mkdir -p module/arch/{arm,arm64,i686,x86_64}
+          cat > module/module.prop <<EOF
+          id=Tor4SNI
+          name=Tor4SNI
+          version=1.0
+          versionCode=1
+          EOF
 
-    - name: Fetch package metadata
-      run: |
-        # Tor version
-        TOR_VERSION=$(curl -sL "$TERMUX_INDEX/t/tor/" \
-          | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
-        echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
+      - name: Fetch package versions
+        run: |
+          # Tor
+          TOR_VERSION=$(curl -sL "$TERMUX_INDEX/t/tor/" \
+            | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
+          echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
-        # Core libs + lyrebird
-        for pkg in libevent liblzma openssl resolv-conf zlib lyrebird; do
-          ver=$(curl -sL "$TERMUX_INDEX/${pkg:0:1}/$pkg/" \
-            | grep -oP "${pkg}_[^_]+" | head -1 | cut -d'_' -f2)
-          var=$(echo $pkg | tr '-' '_' | tr a-z A-Z)_VERSION
-          echo "$var=$ver" >> $GITHUB_ENV
-        done
-
-        # obfs4proxy metadata
-        META=$(curl -sL https://packages.termux.dev/apt/termux-unstable/dists/stable/main/binary-all/Packages.gz \
-          | gzip -dc \
-          | awk '/^Package: obfs4proxy$/,/^$/')
-        OBFS4_VERSION=$(echo "$META" | grep -m1 '^Version:' | cut -d' ' -f2)
-        OBFS4_FILE  =$(echo "$META" | grep -m1 '^Filename:' | cut -d' ' -f2)
-        echo "OBFS4_VERSION=$OBFS4_VERSION" >> $GITHUB_ENV
-        echo "OBFS4_FILE=$OBFS4_FILE"         >> $GITHUB_ENV
-
-    - name: Download .debs
-      run: |
-        mkdir -p debs
-        # Tor + core libs + lyrebird
-        for arch in aarch64 arm i686 x86_64; do
-          curl -sL "$TERMUX_INDEX/t/tor/tor_${TOR_VERSION}_$arch.deb" \
-            -o debs/tor_${TOR_VERSION}_$arch.deb
+          # Библиотеки
           for pkg in libevent liblzma openssl resolv-conf zlib lyrebird; do
-            var=$(echo $pkg | tr '-' '_' | tr a-z A-Z)_VERSION
-            ver=${!var}
-            curl -sL "$TERMUX_INDEX/${pkg:0:1}/$pkg/${pkg}_${ver}_$arch.deb" \
-              -o debs/${pkg}_${ver}_$arch.deb
+            ver=$(curl -sL "$TERMUX_INDEX/${pkg:0:1}/$pkg/" \
+              | grep -oP "${pkg}_[^_]+" | head -1 | cut -d'_' -f2)
+            echo "$(echo $pkg | tr '-' '_' | tr a-z A-Z)_VERSION=$ver" >> $GITHUB_ENV
           done
-        done
-        # obfs4proxy (all-arch)
-        curl -sL "https://packages.termux.dev/apt/termux-unstable/$OBFS4_FILE" \
-          -o debs/$(basename "$OBFS4_FILE")
 
-    - name: Extract into module
-      run: |
-        for arch in aarch64 arm i686 x86_64; do
-          target=${arch/aarch64/arm64}
-          out="module/arch/$target"
-          mkdir -p "$out/pluggable_transports"
+      - name: Download .deb packages
+        run: |
+          mkdir -p debs
+          for arch in aarch64 arm i686 x86_64; do
+            # Tor
+            curl -sL "$TERMUX_INDEX/t/tor/tor_${TOR_VERSION}_$arch.deb" \
+              -o "debs/tor_${TOR_VERSION}_$arch.deb"
 
-          # Tor core binaries
-          dpkg-deb -x "debs/tor_${TOR_VERSION}_$arch.deb" tmp
-          cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/"
-          rm -rf tmp
+            # Библиотеки
+            for pkg in libevent liblzma openssl resolv-conf zlib lyrebird; do
+              var=$(echo $pkg | tr '-' '_' | tr a-z A-Z)_VERSION
+              curl -sL \
+                "$TERMUX_INDEX/${pkg:0:1}/$pkg/${pkg}_${!var}_$arch.deb" \
+                -o "debs/${pkg}_${!var}_$arch.deb"
+            done
+          done
 
-          # Core libs & standard bins
-          for pkg in libevent liblzma openssl resolv-conf zlib; do
-            var=$(echo $pkg | tr '-' '_' | tr a-z A-Z)_VERSION
-            ver=${!var}
-            dpkg-deb -x "debs/${pkg}_${ver}_$arch.deb" tmp
-            cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/"
-            cp -a tmp/data/data/com.termux/files/usr/bin/*    "$out/"
+      - name: Extract into module
+        run: |
+          for arch in aarch64 arm i686 x86_64; do
+            out="module/arch/${arch/aarch64/arm64}"
+            mkdir -p "$out"
+
+            # Tor
+            dpkg-deb -x "debs/tor_${TOR_VERSION}_$arch.deb" tmp
+            cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/"
             rm -rf tmp
+
+            # Библиотеки + lyrebird
+            for pkg in libevent liblzma openssl resolv-conf zlib lyrebird; do
+              var=$(echo $pkg | tr '-' '_' | tr a-z A-Z)_VERSION
+              dpkg-deb -x "debs/${pkg}_${!var}_$arch.deb" tmp
+              cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/"     2>/dev/null || true
+              cp -a tmp/data/data/com.termux/files/usr/bin/*    "$out/"     2>/dev/null || true
+              rm -rf tmp
+            done
           done
 
-          # lyrebird transport
-          dpkg-deb -x "debs/lyrebird_${LYREBIRD_VERSION}_$arch.deb" tmp
-          cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/pluggable_transports/"
-          rm -rf tmp
+      - name: Package Magisk ZIP
+        run: |
+          rm -f Tor4SNI-Magisk.zip
+          7z a Tor4SNI-Magisk.zip module/*
 
-          # obfs4proxy transport
-          dpkg-deb -x "debs/$(basename "$OBFS4_FILE")" tmp
-          cp tmp/data/data/com.termux/files/usr/bin/obfs4proxy "$out/"
-          cp tmp/data/data/com.termux/files/usr/bin/obfs4proxy "$out/pluggable_transports/"
-          rm -rf tmp
-        done
-
-    - name: Package Magisk ZIP
-      run: |
-        rm -f Tor4SNI-Magisk.zip
-        7z a Tor4SNI-Magisk.zip module/*
-
-    - uses: actions/upload-artifact@v4
-      with:
-        name: magisk-module-zip
-        path: Tor4SNI-Magisk.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magisk-module-zip
+          path: Tor4SNI-Magisk.zip
