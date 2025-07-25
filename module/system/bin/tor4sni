@@ -1,0 +1,113 @@
+MODPATH="/data/adb/modules/tor4sni"
+DNS_SERVER=$(cat "$MODPATH/config/dns-server.txt" 2>/dev/null || echo "45.90.28.0")
+SOCKS_PORT=$(awk '/SocksPort/ {print $2}' "$MODPATH/config/proxy-port.txt" 2>/dev/null)
+SNI_ENABLED=$(cat "$MODPATH/config/sni-enabled.txt" 2>/dev/null || echo "1")
+
+command_info() {
+    echo "--- Tor SNI Proxy for Magisk ---"
+    echo "! Proxy port: $SOCKS_PORT"
+    if [ "$SNI_ENABLED" = "1" ]; then
+        echo "! SNI Proxy enabled"
+        echo "! DNS Server: $DNS_SERVER"
+    else
+        echo "! SNI Proxy disabled"
+    fi
+    echo "------ Available commands ------"
+    echo "  * Service control"
+    echo "  start    - Start the service"
+    echo "  stop     - Stop the service"
+    echo "  restart  - Restart the service"
+    echo "  toggle   - Toggle the service"
+    echo "  setup    - Configure the service"
+    return 0
+}
+
+start_service() {
+    if pgrep -f "$MODPATH" >/dev/null 2>&1; then
+        echo "! Already running"
+        return 1
+    else
+        if [ -x "$MODPATH/service.sh" ]; then
+            "$MODPATH/service.sh" >/dev/null 2>&1
+            echo "- Service started"
+            return 0
+        else
+            echo "! service.sh not found or not executable"
+            return 1
+        fi
+    fi
+}
+
+stop_service() {
+    if [ -x "$MODPATH/uninstall.sh" ]; then
+        su -c "$MODPATH/uninstall.sh" >/dev/null 2>&1 && echo "- Service stopped" && return 0
+        echo "! Failed to stop service"
+        return 1
+    else
+        echo "! uninstall.sh not found or not executable"
+        return 1
+    fi
+}
+
+toggle_service() {
+    . "$MODPATH/action.sh" && return 0 || return 1
+}
+
+restart_service() {
+    stop_service && sleep 1 && start_service && return 0
+    return 1
+}
+
+setup() {
+    mkdir -p "$MODPATH/config"
+    echo "! If the selection is anything other than \"Y\" or \"Yes\", it is considered a negative choice"
+    
+    echo -n "- Enter port for proxy (leave blank to keep current): "
+    read port
+    if [ -n "$port" ]; then
+        SOCKS_PORT="$port"
+        echo "- Port updated"
+    else
+        echo "- Keeping old port: $SOCKS_PORT"
+    fi
+
+    echo -n "- Enable SNI Proxy? "
+    read enable_sni
+    case "$(echo "$enable_sni" | tr A-Z a-z)" in
+        y|yes) echo "- Enabled"; SNI_ENABLED="1" ;;
+        *) echo "- Disabled"; SNI_ENABLED="0" ;;
+    esac
+
+    if [ "$SNI_ENABLED" = "1" ]; then
+        echo -n "- Enter DNS address for SNI proxy (leave blank to keep current): "
+        read input_dns
+        if [ -n "$input_dns" ]; then
+            DNS_SERVER="$input_dns"
+            echo "- DNS address updated"
+        else
+            echo "- Keeping old DNS address: $DNS_SERVER"
+        fi
+    fi
+
+    echo "$DNS_SERVER" > "$MODPATH/config/dns-server.txt"
+    echo "SocksPort $SOCKS_PORT" > "$MODPATH/config/proxy-port.txt"
+    echo "$SNI_ENABLED" > "$MODPATH/config/sni-enabled.txt"
+
+    echo "- Done! Changes will apply on next start"
+    return 0
+}
+
+unknown_command() {
+    echo "! Unknown command: $1"
+    command_info
+}
+
+case "$1" in
+    ""|help|-help|--help|h|--h|-h) command_info ;;
+    start)      start_service ;;
+    stop)       stop_service ;;
+    toggle)     toggle_service ;;
+    restart)    restart_service ;;
+    setup)      setup ;;
+    *)          unknown_command "$1" ;;
+esac
