@@ -1,4 +1,5 @@
 name: Build Tor4SNI
+
 run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || 'CI build' }}
 
 on:
@@ -38,7 +39,7 @@ jobs:
           mkdir -p module/arch/{arm,arm64,i686,x86_64}
           mkdir -p module/aarch64 module/arm module/i686 module/x86_64
 
-          cat > module/module.prop <<'EOF'
+          cat > module/module.prop <<EOF
           id=Tor4SNI
           name=Tor4SNI
           version=${version}
@@ -48,7 +49,7 @@ jobs:
           updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
           EOF
 
-      - name: "Download & extract Termux packages (fallback termux-unstable -> termux-main)"
+      - name: Download & extract Termux packages (fallback termux-unstable -> termux-main)
         shell: bash
         run: |
           set -euo pipefail
@@ -56,6 +57,7 @@ jobs:
 
           REPOS=(termux-unstable termux-main)
 
+          # pool/main subpaths
           declare -A SUBPATH=(
             [libevent]="libe/libevent"
             [liblzma]="libl/liblzma"
@@ -64,6 +66,7 @@ jobs:
             [zlib]="z/zlib"
             [lyrebird]="l/lyrebird"
             [tor]="t/tor"
+            [obfs4proxy]="o/obfs4proxy"
           )
 
           ARCHES=(aarch64 arm i686 x86_64)
@@ -91,42 +94,76 @@ jobs:
             return 1
           }
 
+          fetch_and_extract() {
+            local pkg="$1" arch="$2" dest_bin="$3" dest_lib="$4"
+            if ! res=$(find_latest_deb "${pkg}" "${arch}"); then
+              echo "!! Not found ${pkg} for ${arch} in any repo (${REPOS[*]})"
+              return 1
+            fi
+            local repo="${res%%|*}"
+            local rest="${res#*|}"
+            local page="${rest%%|*}"
+            local deb_file="${rest##*|}"
+            local url="${page}${deb_file}"
+
+            echo "Downloading ${pkg} from ${repo}: ${url}"
+            curl -sL -o "${tmpdir}/${deb_file}" "${url}"
+
+            local workdir="${tmpdir}/${arch}/${pkg}"
+            mkdir -p "${workdir}"
+            dpkg-deb -x "${tmpdir}/${deb_file}" "${workdir}"
+
+            local bin_dir="${workdir}/data/data/com.termux/files/usr/bin"
+            local lib_dir="${workdir}/data/data/com.termux/files/usr/lib"
+
+            # Copy
+            if [[ "${pkg}" == "lyrebird" ]]; then
+              # keep symlinks as-is to avoid cp -L failures
+              [[ -d "${bin_dir}" ]] && cp -a "${bin_dir}/." "${dest_bin}/"
+            else
+              [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "${dest_bin}/"
+              [[ -d "${lib_dir}" ]] && cp -aL "${lib_dir}/." "${dest_lib}/"
+            fi
+          }
+
           for arch in "${ARCHES[@]}"; do
+          (
+            set -e
             echo "::group::Process ${arch}"
             mkdir -p "module/${arch}/pluggable_transports"
 
             for pkg in "${PACKAGES[@]}"; do
               echo "Search ${pkg} for ${arch}"
-              if ! res=$(find_latest_deb "${pkg}" "${arch}"); then
-                echo "!! Not found ${pkg} for ${arch} in any repo (${REPOS[*]})"
-                exit 1
-              fi
-
-              repo="${res%%|*}"
-              rest="${res#*|}"
-              page="${rest%%|*}"
-              deb_file="${rest##*|}"
-              url="${page}${deb_file}"
-
-              echo "Downloading from ${repo}: ${url}"
-              curl -sL -o "${tmpdir}/${deb_file}" "${url}"
-
-              workdir="${tmpdir}/${arch}/${pkg}"
-              mkdir -p "${workdir}"
-              dpkg-deb -x "${tmpdir}/${deb_file}" "${workdir}"
-
-              bin_dir="${workdir}/data/data/com.termux/files/usr/bin"
-              lib_dir="${workdir}/data/data/com.termux/files/usr/lib"
-
               if [[ "${pkg}" == "lyrebird" ]]; then
-                [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "module/${arch}/pluggable_transports/"
+                fetch_and_extract "${pkg}" "${arch}" "module/${arch}/pluggable_transports" "module/${arch}"
+                # Ensure obfs4proxy exists; if not - fetch it explicitly
+                if [[ ! -x "module/${arch}/pluggable_transports/obfs4proxy" ]]; then
+                  echo "obfs4proxy not found inside lyrebird for ${arch} -> fetching standalone package"
+                  if res=$(find_latest_deb "obfs4proxy" "${arch}"); then
+                    # extract only bin to pluggable_transports
+                    repo="${res%%|*}"
+                    rest="${res#*|}"
+                    page="${rest%%|*}"
+                    deb_file="${rest##*|}"
+                    url="${page}${deb_file}"
+                    echo "Downloading obfs4proxy from ${repo}: ${url}"
+                    curl -sL -o "${tmpdir}/${deb_file}" "${url}"
+                    workdir="${tmpdir}/${arch}/obfs4proxy"
+                    mkdir -p "${workdir}"
+                    dpkg-deb -x "${tmpdir}/${deb_file}" "${workdir}"
+                    bin_dir="${workdir}/data/data/com.termux/files/usr/bin"
+                    [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "module/${arch}/pluggable_transports/"
+                  else
+                    echo "WARNING: obfs4proxy not available for ${arch} in repos (${REPOS[*]}). Continuing without it."
+                  fi
+                fi
               else
-                [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "module/${arch}/"
-                [[ -d "${lib_dir}" ]] && cp -aL "${lib_dir}/." "module/${arch}/"
+                fetch_and_extract "${pkg}" "${arch}" "module/${arch}" "module/${arch}"
               fi
             done
 
             echo "::endgroup::"
+          )
           done
 
       - name: Clean broken symlinks
