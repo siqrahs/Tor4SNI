@@ -49,7 +49,7 @@ jobs:
           updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
           EOF
 
-      - name: Download & extract Termux packages (robust)
+      - name: Download & extract Termux packages (filtered copy)
         shell: bash
         run: |
           set -euo pipefail
@@ -57,6 +57,7 @@ jobs:
 
           REPOS=(termux-unstable termux-main)
 
+          # pool/main subpaths
           declare -A SUBPATH=(
             [libevent]="libe/libevent"
             [liblzma]="libl/liblzma"
@@ -83,13 +84,13 @@ jobs:
               sub="${SUBPATH[$pkg]}"
               page="${base}/${sub}/"
 
-              # 1) точное совпадение по архитектуре
+              # сначала по архитектуре
               deb_file=$(curl -fsSL "${page}" \
                 | grep -oE "${pkg}_[0-9][^\"']*_${arch}\.deb" \
                 | sort -V \
                 | tail -n1 || true)
 
-              # 2) если не нашли — берём *_all.deb
+              # затем *_all.deb
               if [[ -z "${deb_file}" ]]; then
                 deb_file=$(curl -fsSL "${page}" \
                   | grep -oE "${pkg}_[0-9][^\"']*_all\.deb" \
@@ -108,6 +109,27 @@ jobs:
 
           validate_deb() {
             dpkg-deb -I "$1" >/dev/null 2>&1
+          }
+
+          # copy filters for non-lyrebird packages
+          copy_filtered() {
+            local bin_dir="$1"
+            local lib_dir="$2"
+            local dest_bin="$3"
+            local dest_lib="$4"
+
+            if [[ -d "${bin_dir}" ]]; then
+              for f in "${bin_dir}"/tor*; do
+                [[ -f "$f" ]] && cp -aL "$f" "${dest_bin}/"
+              done
+            fi
+
+            if [[ -d "${lib_dir}" ]]; then
+              # копируем только *.so*
+              while IFS= read -r -d '' f; do
+                cp -aL "$f" "${dest_lib}/"
+              done < <(find "${lib_dir}" -type f -name "*.so*" -print0)
+            fi
           }
 
           fetch_and_extract() {
@@ -140,10 +162,10 @@ jobs:
             local lib_dir="${workdir}/data/data/com.termux/files/usr/lib"
 
             if [[ "${pkg}" == "lyrebird" ]]; then
+              # Кладём ВСЕ bin/* в pluggable_transports (без -L, чтобы не падать на симлинках)
               [[ -d "${bin_dir}" ]] && cp -a "${bin_dir}/." "${dest_bin}/"
             else
-              [[ -d "${bin_dir}" ]] && cp -aL "${bin_dir}/." "${dest_bin}/"
-              [[ -d "${lib_dir}" ]] && cp -aL "${lib_dir}/." "${dest_lib}/"
+              copy_filtered "${bin_dir}" "${lib_dir}" "${dest_bin}" "${dest_lib}"
             fi
           }
 
@@ -159,7 +181,8 @@ jobs:
                   continue
                 fi
 
-                if [[ ! -x "module/${arch}/pluggable_transports/obfs4proxy" ]]; then
+                # Если внутри lyrebird всё же нет obfs4proxy — дотягиваем отдельно
+                if [[ ! -e "module/${arch}/pluggable_transports/obfs4proxy" ]]; then
                   echo "obfs4proxy not found inside lyrebird for ${arch} -> fetching standalone package"
                   if res=$(find_latest_deb "obfs4proxy" "${arch}"); then
                     repo="${res%%|*}"
