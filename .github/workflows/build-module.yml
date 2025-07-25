@@ -7,7 +7,7 @@ on:
       - '[0-9]+*'
 
 env:
-  TERMUX_INDEX:         https://packages.termux.dev/apt/termux-main/pool/main
+  TERMUX_INDEX:          https://packages.termux.dev/apt/termux-main/pool/main
   TERMUX_UNSTABLE_INDEX: https://packages.termux.dev/apt/termux-unstable/pool/main
 
 jobs:
@@ -35,12 +35,12 @@ jobs:
 
       - name: Fetch package versions
         run: |
-          # Tor from main repo
+          # 1) Tor from main repo
           TOR_VERSION=$(curl -sL "${TERMUX_INDEX}/t/tor/" \
             | grep -oP 'tor_[^_]+' | head -1 | cut -d'_' -f2)
           echo "TOR_VERSION=$TOR_VERSION" >> $GITHUB_ENV
 
-          # core libs & lyrebird
+          # 2) Core libs & lyrebird
           declare -A pkg_paths=(
             [libevent]=libe/libevent
             [liblzma]=libl/liblzma
@@ -60,7 +60,7 @@ jobs:
             fi
           done
 
-          # obfs4proxy from unstable via its Packages.gz
+          # 3) obfs4proxy from unstable via its Packages.gz
           OBFS4PROXY_VERSION=$(curl -sL \
             "https://packages.termux.dev/apt/termux-unstable/dists/stable/main/binary-all/Packages.gz" \
             | gzip -dc \
@@ -75,6 +75,7 @@ jobs:
       - name: Download .deb packages
         run: |
           mkdir -p debs
+
           declare -A pkg_paths=(
             [libevent]=libe/libevent
             [liblzma]=libl/liblzma
@@ -89,13 +90,13 @@ jobs:
             curl -sL "${TERMUX_INDEX}/t/tor/tor_${TOR_VERSION}_${arch}.deb" \
               -o "debs/tor_${TOR_VERSION}_${arch}.deb"
 
-            # libs & lyrebird
+            # Core libs & lyrebird
             for pkg in "${!pkg_paths[@]}"; do
-              var=$(echo $pkg | tr '[:lower:]-' '[:upper:]_')_VERSION
-              version="${!var}"
-              [[ -z "$version" ]] && continue
-              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${version}_${arch}.deb" \
-                -o "debs/${pkg}_${version}_${arch}.deb"
+              vervar=$(echo $pkg | tr '[:lower:]-' '[:upper:]_')_VERSION
+              ver="${!vervar}"
+              [[ -z "$ver" ]] && continue
+              curl -sL "${TERMUX_INDEX}/${pkg_paths[$pkg]}/${pkg}_${ver}_${arch}.deb" \
+                -o "debs/${pkg}_${ver}_${arch}.deb"
             done
 
             # obfs4proxy _all_
@@ -121,22 +122,23 @@ jobs:
             out="module/arch/$target"
             mkdir -p "$out/pluggable_transports"
 
-            # -- Tor core binaries & libs
+            # Tor core binaries
             dpkg-deb -x "debs/tor_${TOR_VERSION}_${arch}.deb" tmp/
-            cp -a tmp/data/data/com.termux/files/usr/bin/*  "$out/" 2>/dev/null || true
+            cp -a tmp/data/data/com.termux/files/usr/bin/* "$out/" 2>/dev/null || true
             rm -rf tmp
 
+            # Core libs & lyrebird
             for pkg in "${!pkg_paths[@]}"; do
               vervar=$(echo $pkg | tr '[:lower:]-' '[:upper:]_')_VERSION
-              version="${!vervar}"
-              [[ -z "$version" ]] && continue
-              dpkg-deb -x "debs/${pkg}_${version}_${arch}.deb" tmp/
+              ver="${!vervar}"
+              [[ -z "$ver" ]] && continue
+              dpkg-deb -x "debs/${pkg}_${ver}_${arch}.deb" tmp/
               cp -a tmp/data/data/com.termux/files/usr/lib/*.so* "$out/" 2>/dev/null || true
               cp -a tmp/data/data/com.termux/files/usr/bin/*    "$out/" 2>/dev/null || true
               rm -rf tmp
             done
 
-            # -- lyrebird pluggable transport
+            # Lyrebird pluggable transport
             if [[ -n "${LYREBIRD_VERSION}" ]]; then
               dpkg-deb -x "debs/lyrebird_${LYREBIRD_VERSION}_${arch}.deb" tmp/
               cp -a tmp/data/data/com.termux/files/usr/bin/* \
@@ -144,23 +146,16 @@ jobs:
               rm -rf tmp
             fi
 
-            # -- obfs4proxy pluggable transport (copy to BOTH paths!)
+            # Obfs4proxy pluggable transport (Termux path only)
             if [[ -n "${OBFS4PROXY_VERSION}" ]]; then
               dpkg-deb -x "debs/obfs4proxy_${OBFS4PROXY_VERSION}_all.deb" tmp/
-
-              # upstream binary
-              BIN_UPSTREAM="tmp/usr/bin/obfs4proxy"
-              # termux‐style binary (if present)
-              BIN_TERMUX="tmp/data/data/com.termux/files/usr/bin/obfs4proxy"
-
-              if [[ -f "$BIN_UPSTREAM" ]]; then
-                cp -a "$BIN_UPSTREAM" "$out/"                       2>/dev/null || true
-                cp -a "$BIN_UPSTREAM" "$out/pluggable_transports/"  2>/dev/null || true
-              elif [[ -f "$BIN_TERMUX" ]]; then
-                cp -a "$BIN_TERMUX"  "$out/"                       2>/dev/null || true
-                cp -a "$BIN_TERMUX"  "$out/pluggable_transports/"  2>/dev/null || true
+              BIN="tmp/data/data/com.termux/files/usr/bin/obfs4proxy"
+              if [[ -f "$BIN" ]]; then
+                cp -a "$BIN" "$out/"                       2>/dev/null || true
+                cp -a "$BIN" "$out/pluggable_transports/"  2>/dev/null || true
+              else
+                echo "::error::obfs4proxy binary not found in deb for $arch"
               fi
-
               rm -rf tmp
             fi
           done
