@@ -1,5 +1,4 @@
 name: Build Tor4SNI
-
 run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || 'CI build' }}
 
 on:
@@ -39,7 +38,7 @@ jobs:
           mkdir -p module/arch/{arm,arm64,i686,x86_64}
           mkdir -p module/aarch64 module/arm module/i686 module/x86_64
 
-          cat > module/module.prop <<EOF
+          cat > module/module.prop <<'EOF'
           id=Tor4SNI
           name=Tor4SNI
           version=${version}
@@ -49,7 +48,7 @@ jobs:
           updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/main/update.json
           EOF
 
-      - name: Download & extract Termux packages (fallback: termux-unstable → termux-main)
+      - name: "Download & extract Termux packages (fallback termux-unstable -> termux-main)"
         shell: bash
         run: |
           set -euo pipefail
