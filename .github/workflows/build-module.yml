@@ -50,7 +50,7 @@ jobs:
       - name: Download & extract Termux packages
         shell: bash
         env:
-          REPO: termux-unstable
+          REPO: termux-main
         run: |
           set -euo pipefail
           shopt -s nullglob
