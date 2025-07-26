@@ -1,0 +1,17 @@
+This project includes components under different licenses:
+
+1. GNU General Public License v2.0 (GPL-2.0) 
+   - Applies to: custom scripts and netfilter components  
+   - Copyright (c) sevcator  
+   - License text: https://www.gnu.org/licenses/gpl-2.0.txt
+
+2. Apache License 2.0 
+   - Applies to: ameshkov/sniproxy
+   - License text: https://github.com/ameshkov/sniproxy/blob/master/LICENSE
+
+3. 3-Clause BSD License 
+   - Applies to: Tor (used as part of the underlying network routing functionality)  
+   - Copyright (c) The Tor Project, Inc.  
+   - License text: https://gitweb.torproject.org/tor.git/tree/LICENSE
+
+The licenses apply to their respective components. For further details, see individual files.
