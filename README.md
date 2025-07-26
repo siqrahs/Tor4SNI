@@ -15,5 +15,9 @@
   <a href="https://t.me/sevcator/909">💸 Donate</a>
 </div>
 
+# License
+This project is licensed. See the [LICENSE](https://github.com/sevcator/Tor4SNI/blob/main/LICENSE) file for details.
+
+
 # Contributing
 Feel free to contribute to this project by submitting issues or pull requests.
