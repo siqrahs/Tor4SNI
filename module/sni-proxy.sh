@@ -9,7 +9,7 @@ while true; do
     cd "${MODPATH}"
     "${MODPATH}/make-unkillable.sh" &
     export LD_LIBRARY_PATH="${MODPATH}/work:\${LD_LIBRARY_PATH:-}"
-    "${MODPATH}/work/sniproxy" --dns-address=127.0.0.3 --dns-port=53 --dns-redirect-ipv4-to="${DNS_SERVER}" --forward-proxy="socks5://127.0.0.1:${SOCKS_PORT}"
+    "${MODPATH}/work/sniproxy" --dns-address=127.0.0.3 --dns-port=53 --http-address=127.0.0.3 --tls-address=127.0.0.3 --dns-redirect-ipv4-to="${DNS_SERVER}" --forward-proxy="socks5://127.0.0.1:${SOCKS_PORT}"
   fi
   sleep 5
 done
