@@ -5,20 +5,47 @@ DataDirectory work/data
 GeoIPFile work/data/geoip
 GeoIPv6File work/data/geoip6
 HardwareAccel 1
+
+# Bridge configuration (uncomment bridges in config/bridges.txt to enable)
+# If no bridges are configured, comment out 'UseBridges 1' below
 UseBridges 1
 StrictNodes 1
 
 # Netherlands (NL), Poland (PL), Finland (FI)
 ExitNodes {NL},{PL},{FI}
 
-# Azerbaijan (AZ), Armenia (AM), Belarus (BY), Kazakhstan (KZ),
-# Kyrgyzstan (KG), Moldova (MD), Russia (RU), Tajikistan (TJ), Uzbekistan (UZ),
-# Iran (IR), Syria (SY), Cuba (CU), Venezuela (VE),
-# Myanmar (MM), Sudan (SD), Zimbabwe (ZW),
-# China (CN), South Africa (ZA), Japan (JP),
-# Brazil (BR), India (IN), Turkey (TR), South Korea (KR)
+# Exclude high-risk jurisdictions (uncomment to enable)
 # ExcludeExitNodes {AZ},{AM},{BY},{KZ},{KG},{MD},{RU},{TJ},{UZ},{IR},{SY},{CU},{VE},{MM},{SD},{ZW},{CN},{ZA},{JP},{BR},{IN},{TR},{KR}
 
+# Pluggable transports via lyrebird (obfs4, snowflake, meek_lite, etc.)
 ClientTransportPlugin meek_lite,obfs2,obfs3,obfs4,scramblesuit,snowflake exec work/pluggable_transports/lyrebird
 
-# Enter bridges here (if Tor working on your country, disable UseBridges)
+# Include bridges from config/bridges.txt (lines starting with # are ignored)
+%include config/bridges.txt
+
+# Security hardening (Tor 0.4.8+)
+# Disable potentially dangerous features
+SafeLogging 1
+ProtocolWarnings 0
+PermitTunnel 0
+AllowNonRFC953Hostnames 0
+
+# Circuit isolation and privacy
+IsolateDestAddr 1
+IsolateDestPort 1
+IsolateSOCKSAuth 1
+IsolateClientAddr 1
+IsolateClientProtocol 1
+
+# Connection padding for traffic analysis resistance
+ConnectionPadding 1
+ReducedConnectionPadding 0
+
+# Disable hs v2 (deprecated)
+HiddenServiceVersion 3
+
+# GeoIP-based circuit selection
+GeoIPExcludeUnknown 1
+
+# Consensus fetching optimization
+FetchUselessDescriptors 0

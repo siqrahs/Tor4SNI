@@ -25,6 +25,15 @@ fi
 check_requirements
 binary_by_architecture
 mkdir -p "$MODPATH"
+mkdir -p "$MODPATH/config"
+mkdir -p "$MODPATH/work"
+
+# Create default config files if missing
+[ -f "$MODPATH/config/proxy-port.txt" ] || echo "SocksPort 13337" > "$MODPATH/config/proxy-port.txt"
+[ -f "$MODPATH/config/dns-server.txt" ] || echo "45.90.28.0" > "$MODPATH/config/dns-server.txt"
+[ -f "$MODPATH/config/sni-enabled.txt" ] || echo "1" > "$MODPATH/config/sni-enabled.txt"
+[ -f "$MODPATH/config/bridges.txt" ] || cp -f "$MODPATH/config/bridges.txt" "$MODPATH/config/bridges.txt" 2>/dev/null || true
+
 if [ -d "$MODUPDATEPATH" ]; then
   ui_print "- Updating module"
   mkdir -p "$MODUPDATEPATH/config"

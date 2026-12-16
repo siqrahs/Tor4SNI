@@ -1,4 +1,24 @@
 #!/system/bin/sh
 MODPATH="/data/adb/modules/Tor4SNI"
-nohup sh "$MODPATH/tor-project.sh" > /dev/null 2>&1 &
-. "$MODPATH/sni-proxy.sh"
+LOG_FILE="$MODPATH/work/service.log"
+
+log_msg() {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
+}
+
+log_msg "Starting Tor4SNI service"
+
+# Ensure work directory exists
+mkdir -p "$MODPATH/work"
+
+# Start Tor watchdog in background
+nohup sh "$MODPATH/tor-project.sh" >> "$LOG_FILE" 2>&1 &
+TOR_WATCHDOG_PID=$!
+log_msg "Tor watchdog started (PID: $TOR_WATCHDOG_PID)"
+
+# Start SNI proxy watchdog (runs in foreground, but we background it)
+sh "$MODPATH/sni-proxy.sh" >> "$LOG_FILE" 2>&1 &
+SNI_WATCHDOG_PID=$!
+log_msg "SNI proxy watchdog started (PID: $SNI_WATCHDOG_PID)"
+
+log_msg "Tor4SNI service started successfully"

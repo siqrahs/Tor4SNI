@@ -1,4 +1,4 @@
-MODPATH="/data/adb/modules/tor4sni"
+MODPATH="/data/adb/modules/Tor4SNI"
 DNS_SERVER=$(cat "$MODPATH/config/dns-server.txt" 2>/dev/null || echo "45.90.28.0")
 SOCKS_PORT=$(awk '/SocksPort/ {print $2}' "$MODPATH/config/proxy-port.txt" 2>/dev/null)
 SNI_ENABLED=$(cat "$MODPATH/config/sni-enabled.txt" 2>/dev/null || echo "1")
@@ -92,6 +92,13 @@ setup() {
     echo "$DNS_SERVER" > "$MODPATH/config/dns-server.txt"
     echo "SocksPort $SOCKS_PORT" > "$MODPATH/config/proxy-port.txt"
     echo "$SNI_ENABLED" > "$MODPATH/config/sni-enabled.txt"
+
+    echo ""
+    echo "- Bridge configuration:"
+    echo "  Edit $MODPATH/config/bridges.txt to add bridges"
+    echo "  Get bridges from: https://bridges.torproject.org/bridges"
+    echo "  For obfs4/snowflake/meek, uncomment UseBridges 1 in torrc.txt"
+    echo "  (it's enabled by default - comment out if Tor works without bridges)"
 
     echo "- Done! Changes will apply on next start"
     return 0

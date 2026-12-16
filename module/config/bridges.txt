@@ -1,0 +1,14 @@
+# Bridge configuration for Tor
+# Uncomment and add your bridges below (one per line)
+# Get bridges from https://bridges.torproject.org/bridges
+# Or use: https://bridges.torproject.org/bridges?transport=obfs4
+
+# Example obfs4 bridges:
+# Bridge obfs4 192.0.2.1:1234 ABCDEF0123456789ABCDEF0123456789ABCDEF cert=XXXX iat-mode=0
+# Bridge obfs4 198.51.100.1:443 FEDCBA9876543210FEDCBA9876543210FEDCBA cert=YYYY iat-mode=0
+
+# Example snowflake bridges:
+# Bridge snowflake 192.0.2.2:443 ABCDEF0123456789ABCDEF0123456789ABCDEF url=https://snowflake-broker.torproject.net/ frontend=https://snowflake.torproject.net/ ice=stun:stun.l.google.com:19302
+
+# Example meek_lite bridges:
+# Bridge meek_lite 192.0.2.3:443 ABCDEF0123456789ABCDEF0123456789ABCDEF url=https://meek.example.com/ front=www.example.com

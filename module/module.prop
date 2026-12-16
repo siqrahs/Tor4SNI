@@ -1,6 +1,6 @@
 id=Tor4SNI
 name=Tor4SNI
-version=1.0
-versionCode=10
+version=1.1
+versionCode=11
 author=sevcator, torproject.org, ameshkov
-description=🧅
+description=Tor + SNI Proxy for Magisk. Routes traffic through Tor with SNI proxy support. Works with DNSCrypt + Rethink DNS.
