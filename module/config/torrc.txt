@@ -49,3 +49,10 @@ GeoIPExcludeUnknown 1
 
 # Consensus fetching optimization
 FetchUselessDescriptors 0
+
+# ControlPort for NEWNYM signal (circuit rotation)
+ControlPort 127.0.0.1:9051
+
+# Max circuit dirtiness: rotate circuits after this many seconds
+# Overridden by config/circuit-interval.txt at runtime via custom logic
+MaxCircuitDirtiness 300
