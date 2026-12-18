@@ -32,7 +32,14 @@ mkdir -p "$MODPATH/work"
 [ -f "$MODPATH/config/proxy-port.txt" ] || echo "SocksPort 13337" > "$MODPATH/config/proxy-port.txt"
 [ -f "$MODPATH/config/dns-server.txt" ] || echo "45.90.28.0" > "$MODPATH/config/dns-server.txt"
 [ -f "$MODPATH/config/sni-enabled.txt" ] || echo "1" > "$MODPATH/config/sni-enabled.txt"
-[ -f "$MODPATH/config/bridges.txt" ] || cp -f "$MODPATH/config/bridges.txt" "$MODPATH/config/bridges.txt" 2>/dev/null || true
+[ -f "$MODPATH/config/bridges.txt" ] || touch "$MODPATH/config/bridges.txt"
+
+# Create symlinks for shared libraries Tor needs (libz.so.1, liblzma.so.5)
+[ -f "$MODPATH/work/libz.so.1.4" ] && [ ! -e "$MODPATH/work/libz.so.1" ] && ln -sf libz.so.1.4 "$MODPATH/work/libz.so.1" 2>/dev/null || true
+[ -f "$MODPATH/work/liblzma.so.5.8.5" ] && [ ! -e "$MODPATH/work/liblzma.so.5" ] && ln -sf liblzma.so.5.8.5 "$MODPATH/work/liblzma.so.5" 2>/dev/null || true
+
+# Copy libandroid-execinfo.so needed by Tor (not included in Termux Tor package)
+[ -f "/data/data/com.androidharness.app/files/linux/lib/libandroid-execinfo.so" ] && [ ! -e "$MODPATH/work/libandroid-execinfo.so" ] && cp "/data/data/com.androidharness.app/files/linux/lib/libandroid-execinfo.so" "$MODPATH/work/libandroid-execinfo.so" 2>/dev/null || true
 
 if [ -d "$MODUPDATEPATH" ]; then
   ui_print "- Updating module"

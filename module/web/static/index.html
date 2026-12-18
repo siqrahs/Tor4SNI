@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tor4SNI Web UI</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #334155;
+    --border: #475569;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-fg: #000;
+    --accent-soft: rgba(56, 189, 248, 0.15);
+    --success: #22c55e;
+    --warning: #eab308;
+    --danger: #ef4444;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 16px;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 20px;
+  }
+
+  h1 { font-size: 1.25rem; font-weight: 700; }
+  .badge {
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--surface-2);
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 20px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .card h2 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 12px; }
+
+  .status-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+  .dot.online { background: var(--success); box-shadow: 0 0 8px var(--success); }
+  .dot.offline { background: var(--danger); }
+
+  .value { font-size: 1.1rem; font-weight: 600; margin-left: auto; }
+  .value.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  section { margin-bottom: 24px; }
+
+  .section-title {
+    font-size: 1rem;
+    font-weight: 600;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .form-group { margin-bottom: 12px; }
+  .form-group label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+  .form-group input, .form-group textarea {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+  .form-group input:focus, .form-group textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border: none;
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    min-width: 90px;
+  }
+  button.secondary { background: var(--surface-2); color: var(--text); }
+  button.danger { background: var(--danger); color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  #log {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+    max-height: 400px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    color: #e2e8f0;
+  }
+  .log-line { margin: 2px 0; }
+  .log-tor { color: var(--accent); }
+  .log-sni { color: var(--success); }
+  .log-service { color: var(--muted); }
+  .log-error { color: var(--danger); }
+
+  .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Tor4SNI Web UI</h1>
+  <span class="badge" id="addr-badge">127.0.0.1:8080</span>
+</header>
+
+<section>
+  <div class="grid">
+    <div class="card">
+      <h2>Status</h2>
+      <div class="status-row">
+        <span>Tor</span>
+        <span class="dot" id="dot-tor"></span>
+        <span class="value" id="status-tor">-</span>
+      </div>
+      <div class="status-row">
+        <span>SNI Proxy</span>
+        <span class="dot" id="dot-sni"></span>
+        <span class="value" id="status-sni">-</span>
+      </div>
+      <div class="status-row">
+        <span>Web UI</span>
+        <span class="dot online"></span>
+        <span class="value">online</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Control</h2>
+      <div class="btn-row">
+        <button id="btn-start" onclick="api('start')">Start</button>
+        <button id="btn-stop" onclick="api('stop')">Stop</button>
+        <button id="btn-restart" onclick="api('restart')">Restart</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="section-title">Konfigurasi</div>
+  <div class="card">
+    <div class="form-group">
+      <label>Tor SOCKS Port</label>
+      <input type="text" id="cfg-port" placeholder="13337">
+    </div>
+    <div class="form-group">
+      <label>DNS Server (SNI)</label>
+      <input type="text" id="cfg-dns" placeholder="45.90.28.0">
+    </div>
+    <div class="form-group">
+      <label>SNI Proxy Enabled</label>
+      <select id="cfg-sni">
+        <option value="1">Ya</option>
+        <option value="0">Tidak</option>
+      </select>
+    </div>
+    <div class="btn-row">
+      <button onclick="saveConfig()">Simpan</button>
+      <button class="secondary" onclick="loadConfig()">Muat ulang</button>
+    </div>
+    <p class="hint">Perubahan akan diterapkan pada restart berikutnya.</p>
+  </div>
+</section>
+
+<section>
+  <div class="section-title">Live Log</div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span>Watchdog log (Tor + SNI + service)</span>
+      <button class="secondary" id="btn-clear" onclick="clearLog()">Hapus</button>
+    </div>
+    <div id="log">Memuat log…</div>
+  </div>
+</section>
+
+<script>
+const API = '/api';
+
+async function api(action) {
+  setButtonsLoading(true);
+  try {
+    const res = await fetch(`${API}/${action}`, { method: 'POST' });
+    const json = await res.json();
+    if (json.ok) {
+      await fetchStatus();
+    } else {
+      alert('Gagal: ' + (json.error || 'unknown'));
+    }
+  } catch (e) {
+    alert('Error: ' + e.message);
+  } finally {
+    setButtonsLoading(false);
+  }
+}
+
+async function fetchStatus() {
+  try {
+    const res = await fetch(`${API}/status`);
+    const json = await res.json();
+    const tor = json.tor || {};
+    const sni = json.sni || {};
+
+    setDot('dot-tor', tor.running);
+    setDot('dot-sni', sni.running);
+    document.getElementById('status-tor').textContent = tor.running ? 'online' : 'offline';
+    document.getElementById('status-sni').textContent = sni.running ? 'online' : 'offline';
+
+    if (tor.port) document.getElementById('cfg-port').value = tor.port;
+    if (sni.dns) document.getElementById('cfg-dns').value = sni.dns;
+    if (sni.enabled !== undefined) document.getElementById('cfg-sni').value = String(sni.enabled);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function loadConfig() {
+  try {
+    const res = await fetch(`${API}/config`);
+    const json = await res.json();
+    document.getElementById('cfg-port').value = json.socks_port || '13337';
+    document.getElementById('cfg-dns').value = json.dns_server || '45.90.28.0';
+    document.getElementById('cfg-sni').value = String(json.sni_enabled || '1');
+  } catch (e) { console.error(e); }
+}
+
+async function saveConfig() {
+  const port = document.getElementById('cfg-port').value.trim();
+  const dns = document.getElementById('cfg-dns').value.trim();
+  const sni = document.getElementById('cfg-sni').value;
+  try {
+    const res = await fetch(`${API}/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ socks_port: port, dns_server: dns, sni_enabled: sni })
+    });
+    const json = await res.json();
+    if (!json.ok) alert('Gagal simpan: ' + (json.error || ''));
+  } catch (e) { alert('Error: ' + e.message); }
+}
+
+function setDot(id, online) {
+  const el = document.getElementById(id);
+  el.className = 'dot ' + (online ? 'online' : 'offline');
+}
+
+function setButtonsLoading(loading) {
+  document.querySelectorAll('button').forEach(b => b.disabled = loading);
+}
+
+let eventSource = null;
+function startLogStream() {
+  if (eventSource) eventSource.close();
+  const logEl = document.getElementById('log');
+  logEl.textContent = 'Menghubungkan ke stream log…';
+  eventSource = new EventSource(`${API}/log`);
+  eventSource.onmessage = (e) => {
+    const line = document.createElement('div');
+    line.className = 'log-line';
+    const text = e.data;
+    if (text.includes('tor') || text.includes('Tor')) line.classList.add('log-tor');
+    else if (text.includes('sni') || text.includes('SNI') || text.includes('sniproxy')) line.classList.add('log-sni');
+    else if (text.includes('error') || text.includes('Error') || text.includes('CANNOT')) line.classList.add('log-error');
+    else line.classList.add('log-service');
+    line.textContent = text;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  };
+  eventSource.onerror = () => {
+    eventSource.close();
+    logEl.textContent += '\n[stream terputus, coba refresh halaman]';
+  };
+}
+
+function clearLog() {
+  document.getElementById('log').textContent = '';
+}
+
+// Init
+fetchStatus();
+setInterval(fetchStatus, 5000);
+startLogStream();
+</script>
+
+</body>
+</html>

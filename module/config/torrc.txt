@@ -8,7 +8,7 @@ HardwareAccel 1
 
 # Bridge configuration (uncomment bridges in config/bridges.txt to enable)
 # If no bridges are configured, comment out 'UseBridges 1' below
-UseBridges 1
+# UseBridges 1
 StrictNodes 1
 
 # Netherlands (NL), Poland (PL), Finland (FI)
@@ -27,22 +27,22 @@ ClientTransportPlugin meek_lite,obfs2,obfs3,obfs4,scramblesuit,snowflake exec wo
 # Disable potentially dangerous features
 SafeLogging 1
 ProtocolWarnings 0
-PermitTunnel 0
+# PermitTunnel 0  -- removed: not recognized by Tor 0.4.9+
 AllowNonRFC953Hostnames 0
 
 # Circuit isolation and privacy
-IsolateDestAddr 1
-IsolateDestPort 1
-IsolateSOCKSAuth 1
-IsolateClientAddr 1
-IsolateClientProtocol 1
+# IsolateDestAddr 1
+# IsolateDestPort 1
+# IsolateSOCKSAuth 1
+# IsolateClientAddr 1
+# IsolateClientProtocol 1
 
 # Connection padding for traffic analysis resistance
 ConnectionPadding 1
 ReducedConnectionPadding 0
 
 # Disable hs v2 (deprecated)
-HiddenServiceVersion 3
+# HiddenServiceVersion 3  -- requires HiddenServiceDir, not needed for client-only
 
 # GeoIP-based circuit selection
 GeoIPExcludeUnknown 1

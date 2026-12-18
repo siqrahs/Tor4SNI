@@ -57,8 +57,52 @@ jobs:
           path: sniproxy/sniproxy-linux-${{ matrix.arch }}
           if-no-files-found: error
 
+  build-webserver:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [amd64, 386, arm, arm64]
+        include:
+          - goarch: amd64
+            arch: x86_64
+          - goarch: 386
+            arch: i686
+          - goarch: arm
+            arch: arm
+            goarm: 7
+          - goarch: arm64
+            arch: aarch64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build web server (${{ matrix.arch }})
+        shell: bash
+        env:
+          CGO_ENABLED: 0
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm || '' }}
+        run: |
+          set -euo pipefail
+          OUT="webserver-linux-${{ matrix.arch }}"
+          go build -trimpath -ldflags "-s -w" -o "${OUT}" ./module/web/server.go
+          chmod +x "${OUT}"
+
+      - name: Upload web server artifact (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: webserver-${{ matrix.arch }}
+          path: webserver-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
   build:
-    needs: [build-sniproxy]
+    needs: [build-sniproxy, build-webserver]
     runs-on: ubuntu-latest
 
     steps:
@@ -74,6 +118,13 @@ jobs:
           path: sniproxy-artifacts
           merge-multiple: false
 
+      - name: Download web server artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: webserver-*
+          path: webserver-artifacts
+          merge-multiple: false
+
       - name: Prepare sniproxy binaries
         shell: bash
         run: |
@@ -84,6 +135,16 @@ jobs:
           cp sniproxy-artifacts/sniproxy-i686/sniproxy-linux-i686 module/arch/i686/sniproxy
           cp sniproxy-artifacts/sniproxy-x86_64/sniproxy-linux-x86_64 module/arch/x86_64/sniproxy
           chmod +x module/arch/*/sniproxy
+
+      - name: Prepare web server binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp webserver-artifacts/webserver-aarch64/webserver-linux-aarch64 module/arch/aarch64/webserver
+          cp webserver-artifacts/webserver-arm/webserver-linux-arm module/arch/arm/webserver
+          cp webserver-artifacts/webserver-i686/webserver-linux-i686 module/arch/i686/webserver
+          cp webserver-artifacts/webserver-x86_64/webserver-linux-x86_64 module/arch/x86_64/webserver
+          chmod +x module/arch/*/webserver
 
       - name: Set version from tag
         id: version

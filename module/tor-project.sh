@@ -7,7 +7,7 @@ log_msg() {
 }
 
 get_tor_pid() {
-    ss -ltnp 2>/dev/null | grep -E '127\.0\.0\.1:13337' | grep -oP 'pid=\K[0-9]+' | head -1
+    ss -ltnp 2>/dev/null | grep '127.0.0.1:13337' | sed 's/.*pid=\([0-9][0-9]*\).*/\1/' | head -1
 }
 
 log_msg "Tor watchdog started"
@@ -18,6 +18,7 @@ while true; do
         log_msg "Tor not running, starting..."
         "$MODPATH/make-unkillable.sh" &
         cd "$MODPATH"
+        export LD_LIBRARY_PATH="${MODPATH}/work:${LD_LIBRARY_PATH:-}"
         # Start Tor in background, redirect output to log
         "$MODPATH/work/tor" -f config/torrc.txt >> "$LOG_FILE" 2>&1 &
         TOR_PID=$!

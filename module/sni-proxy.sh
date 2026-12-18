@@ -11,7 +11,7 @@ log_msg() {
 }
 
 get_sni_pid() {
-    ss -ltnp 2>/dev/null | grep -E '127\.0\.0\.3:(53|80|443)' | grep -oP 'pid=\K[0-9]+' | head -1
+    ss -ltnp 2>/dev/null | grep '127.0.0.3:(53|80|443)' | sed 's/.*pid=\([0-9][0-9]*\).*/\1/' | head -1
 }
 
 log_msg "SNI proxy watchdog started (SNI_ENABLED=$SNI_ENABLED)"

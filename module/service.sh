@@ -21,4 +21,9 @@ sh "$MODPATH/sni-proxy.sh" >> "$LOG_FILE" 2>&1 &
 SNI_WATCHDOG_PID=$!
 log_msg "SNI proxy watchdog started (PID: $SNI_WATCHDOG_PID)"
 
+# Start web server watchdog (serves Web UI on 127.0.0.1:8080)
+nohup sh "$MODPATH/web-server.sh" >> "$LOG_FILE" 2>&1 &
+WEB_WATCHDOG_PID=$!
+log_msg "Web server watchdog started (PID: $WEB_WATCHDOG_PID)"
+
 log_msg "Tor4SNI service started successfully"
