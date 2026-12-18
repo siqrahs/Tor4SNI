@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,10 +20,10 @@ import (
 const modPath = "/data/adb/modules/Tor4SNI"
 
 type statusResp struct {
-	Tor   procStatus `json:"tor"`
-	SNI   procStatus `json:"sni"`
-	Web   bool       `json:"web"`
-	Addr  string     `json:"addr"`
+	Tor    procStatus    `json:"tor"`
+	SNI    procStatus    `json:"sni"`
+	Web    bool          `json:"web"`
+	Addr   string        `json:"addr"`
 	Circuit circuitStatus `json:"circuit"`
 }
 
@@ -40,9 +40,9 @@ type circuitStatus struct {
 }
 
 type configReq struct {
-	SocksPort  string `json:"socks_port"`
-	DNSServer  string `json:"dns_server"`
-	SNIEnabled string `json:"sni_enabled"`
+	SocksPort      string `json:"socks_port"`
+	DNSServer      string `json:"dns_server"`
+	SNIEnabled     string `json:"sni_enabled"`
 	CircuitEnabled string `json:"circuit_enabled"`
 	CircuitInterval string `json:"circuit_interval"`
 }
@@ -53,19 +53,17 @@ type circuitReq struct {
 }
 
 type configResp struct {
-	SocksPort  string `json:"socks_port"`
-	DNSServer  string `json:"dns_server"`
-	SNIEnabled string `json:"sni_enabled"`
+	SocksPort      string `json:"socks_port"`
+	DNSServer      string `json:"dns_server"`
+	SNIEnabled     string `json:"sni_enabled"`
 	CircuitEnabled string `json:"circuit_enabled"`
 	CircuitInterval string `json:"circuit_interval"`
 }
 
 var (
-	mu       sync.Mutex
-	logMu    sync.Mutex
-	rotatorStop chan struct{}
-	rotatorRunning bool
-	rotatorMu sync.Mutex
+	rotatorStop   chan struct{}
+	rotatorMu     sync.Mutex
+	rotatorActive bool
 )
 
 func main() {
@@ -108,11 +106,11 @@ func main() {
 
 func circuitRotator(stop chan struct{}) {
 	rotatorMu.Lock()
-	rotatorRunning = true
+	rotatorActive = true
 	rotatorMu.Unlock()
 	defer func() {
 		rotatorMu.Lock()
-		rotatorRunning = false
+		rotatorActive = false
 		rotatorMu.Unlock()
 	}()
 
@@ -125,7 +123,6 @@ func circuitRotator(stop chan struct{}) {
 				case <-stop:
 					return
 				case <-time.After(time.Duration(sec) * time.Second):
-					// Trigger rotation
 					sendNewNym()
 				}
 				continue
@@ -142,9 +139,9 @@ func circuitRotator(stop chan struct{}) {
 
 func sendNewNym() {
 	log.Printf("[circuit] Automatic circuit rotation triggered")
-	// Send HUP to tor watchdog process which forwards to tor
+
 	pidData, err := os.ReadFile(filepath.Join(modPath, "work", "tor.pid"))
-	if err != nil {
+	if err != nil || len(pidData) == 0 {
 		// Fallback: find tor pid via ss
 		out, err := exec.Command("ss", "-ltnp").Output()
 		if err != nil {
@@ -157,33 +154,33 @@ func sendNewNym() {
 				for _, p := range parts {
 					if strings.HasPrefix(p, "pid=") {
 						pidStr := strings.TrimPrefix(p, "pid=")
-						if pid, err := strconv.Atoi(pidStr); err == nil {
+						pid, err := strconv.Atoi(pidStr)
+						if err == nil {
 							proc, err := os.FindProcess(pid)
 							if err == nil {
-								proc.Signal(syscallSignalHUP())
+								proc.Signal(signal.SIGHUP)
+								log.Printf("[circuit] sent HUP to tor PID %d", pid)
 							}
 						}
 					}
 				}
 			}
-			return
 		}
-		pidStr := strings.TrimSpace(string(pidData))
-		if pidStr == "" {
-			log.Printf("[circuit] tor.pid empty, cannot rotate")
-			return
-		}
-		pid, err := strconv.Atoi(pidStr)
-		if err != nil {
-			log.Printf("[circuit] invalid tor.pid: %s", pidStr)
-			return
-		}
-		proc, err := os.FindProcess(pid)
+		return
+	}
+
+	pidStr := strings.TrimSpace(string(pidData))
+	pid, err := strconv.Atoi(pidStr)
+	if err != nil {
+		log.Printf("[circuit] invalid tor.pid: %s", pidStr)
+		return
+	}
+	proc, err := os.FindProcess(pid)
 	if err != nil {
 		log.Printf("[circuit] find process %d: %v", pid, err)
 		return
 	}
-	proc.Signal(signal.Signal(1)) // SIGHUP
+	proc.Signal(signal.SIGHUP)
 	log.Printf("[circuit] sent HUP to tor PID %d", pid)
 }
 
@@ -201,7 +198,10 @@ func withMethods(h http.HandlerFunc, methods ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ok := false
 		for _, m := range methods {
-			if r.Method == m { ok = true; break }
+			if r.Method == m {
+				ok = true
+				break
+			}
 		}
 		if !ok {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -215,7 +215,7 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	_, torPort := checkPort("127.0.0.1:13337")
 	_, sniPort := checkPortMulti([]string{"127.0.0.3:53", "127.0.0.3:80", "127.0.0.3:443"})
 
-	torDNS, sniDNS, sniEnabled := readConfig()
+	_, dns, sni := readConfig()
 	circuitEnabled, circuitInterval := readCircuitConfig()
 
 	resp := statusResp{
@@ -225,8 +225,8 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 		},
 		SNI: procStatus{
 			Running: sniPort != "",
-			DNS:     sniDNS,
-			Enabled: sniEnabled,
+			DNS:     dns,
+			Enabled: sni,
 		},
 		Web:  true,
 		Addr: r.Host,
@@ -270,11 +270,11 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 		socks, dns, sni := readConfig()
 		circEnabled, circInterval := readCircuitConfig()
 		writeJSON(w, configResp{
-			SocksPort:      socks,
-			DNSServer:      dns,
-			SNIEnabled:     sni,
-			CircuitEnabled: circEnabled,
-			CircuitInterval: circInterval,
+			SocksPort:         socks,
+			DNSServer:         dns,
+			SNIEnabled:        sni,
+			CircuitEnabled:    circEnabled,
+			CircuitInterval:   circInterval,
 		})
 		return
 	}
@@ -285,9 +285,7 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.SocksPort != "" {
-		writeFile(filepath.Join(modPath, "config", "proxy-port.txt"), "SocksPort "+req.SocksPort+"\n")
-	}
+	// Socks port is fixed at 13337, ignore changes
 	if req.DNSServer != "" {
 		writeFile(filepath.Join(modPath, "config", "dns-server.txt"), req.DNSServer+"\n")
 	}
@@ -302,6 +300,11 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, map[string]interface{}{"ok": true})
+}
+
+type circuitResp struct {
+	Enabled  string `json:"enabled"`
+	Interval string `json:"interval"`
 }
 
 func handleCircuit(w http.ResponseWriter, r *http.Request) {
@@ -325,11 +328,6 @@ func handleCircuit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, map[string]interface{}{"ok": true})
-}
-
-type circuitResp struct {
-	Enabled  string `json:"enabled"`
-	Interval string `json:"interval"`
 }
 
 func handleNewNym(w http.ResponseWriter, r *http.Request) {
@@ -377,7 +375,9 @@ func handleLogSSE(w http.ResponseWriter, r *http.Request) {
 			lines := strings.Split(string(chunk), "\n")
 			for _, line := range lines {
 				line = strings.TrimSpace(line)
-				if line == "" { continue }
+				if line == "" {
+					continue
+				}
 				fmt.Fprintf(w, "data: %s\n\n", line)
 			}
 			flusher.Flush()
@@ -433,10 +433,7 @@ func checkPortMulti(targets []string) (bool, string) {
 }
 
 func readConfig() (socks, dns, sni string) {
-	socks = readFirstLine(filepath.Join(modPath, "config", "proxy-port.txt"))
-	if parts := strings.Fields(socks); len(parts) == 2 {
-		socks = parts[1]
-	}
+	socks = "13337" // fixed port
 	dns = readFirstLine(filepath.Join(modPath, "config", "dns-server.txt"))
 	sni = readFirstLine(filepath.Join(modPath, "config", "sni-enabled.txt"))
 	return
@@ -450,7 +447,9 @@ func readCircuitConfig() (enabled, interval string) {
 
 func readFirstLine(path string) string {
 	data, err := os.ReadFile(path)
-	if err != nil { return "" }
+	if err != nil {
+		return ""
+	}
 	lines := strings.SplitN(strings.TrimSpace(string(data)), "\n", 2)
 	return strings.TrimSpace(lines[0])
 }

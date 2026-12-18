@@ -34,7 +34,7 @@ mkdir -p "$MODPATH/work"
 [ -f "$MODPATH/config/sni-enabled.txt" ] || echo "1" > "$MODPATH/config/sni-enabled.txt"
 [ -f "$MODPATH/config/bridges.txt" ] || touch "$MODPATH/config/bridges.txt"
 [ -f "$MODPATH/config/circuit-interval.txt" ] || echo "300" > "$MODPATH/config/circuit-interval.txt"
-[ -f "$MODPATH/config/circuit-enabled.txt" ] || echo "1" > "$MODPATH/config/circuit-enabled.txt"
+[ -f "$MODPATH/config/circuit-enabled.txt" ] || echo "0" > "$MODPATH/config/circuit-enabled.txt"
 
 # Create symlinks for shared libraries Tor needs (libz.so.1, liblzma.so.5)
 [ -f "$MODPATH/work/libz.so.1.4" ] && [ ! -e "$MODPATH/work/libz.so.1" ] && ln -sf libz.so.1.4 "$MODPATH/work/libz.so.1" 2>/dev/null || true
